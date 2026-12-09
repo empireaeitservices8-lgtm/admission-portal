@@ -1,0 +1,531 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+}
+
+enum UserRole {
+  SUPER_ADMIN
+  COLLEGE_ADMIN
+  CONSULTANCY_ADMIN
+  CONSULTANCY_STAFF
+  STUDENT
+}
+
+enum PermissionStatus {
+  PENDING
+  APPROVED
+  SUSPENDED
+  REVOKED
+}
+
+enum QuotaType {
+  GENERAL
+  MANAGEMENT
+  NRI
+  CONSULTANCY
+  SCHOLARSHIP
+}
+
+enum SeatHoldStatus {
+  ACTIVE
+  CONVERTED
+  EXPIRED
+  RELEASED
+}
+
+enum BookingStatus {
+  PENDING_PAYMENT
+  CONFIRMED
+  CANCELLED
+  REFUNDED
+}
+
+enum ApplicationStatus {
+  DRAFT
+  SUBMITTED
+  UNDER_REVIEW
+  APPROVED
+  REJECTED
+  ENROLLED
+  WITHDRAWN
+}
+
+enum PaymentStatus {
+  CREATED
+  AUTHORIZED
+  CAPTURED
+  FAILED
+  REFUNDED
+  PARTIALLY_REFUNDED
+}
+
+enum RefundStatus {
+  REQUESTED
+  PROCESSED
+  FAILED
+}
+
+enum DocumentType {
+  PHOTO
+  ID_PROOF
+  MARKSHEET_10
+  MARKSHEET_12
+  TRANSFER_CERT
+  MIGRATION_CERT
+  OTHER
+}
+
+enum DocumentStatus {
+  PENDING
+  VERIFIED
+  REJECTED
+}
+
+enum NotificationChannel {
+  EMAIL
+  SMS
+  IN_APP
+}
+
+enum NotificationStatus {
+  QUEUED
+  SENT
+  FAILED
+}
+
+model Role {
+  id          String   @id @default(cuid())
+  name        UserRole @unique
+  description String?  @db.VarChar(255)
+  permissions Json?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@map("roles")
+}
+
+model User {
+  id            String    @id @default(cuid())
+  email         String    @unique @db.VarChar(191)
+  phone         String?   @unique @db.VarChar(20)
+  passwordHash  String    @db.VarChar(255)
+  fullName      String    @db.VarChar(150)
+  role          UserRole  @default(STUDENT)
+  isActive      Boolean   @default(true)
+  emailVerified Boolean   @default(false)
+  lastLoginAt   DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  refreshTokens       RefreshToken[]
+  passwordResetTokens PasswordResetToken[]
+  studentProfile      Student?
+  managedColleges     College[]            @relation("CollegeAdmin")
+  consultancyStaff    ConsultancyStaff[]
+  createdHolds        SeatHold[]           @relation("HoldCreatedBy")
+  createdBookings     SeatBooking[]        @relation("BookingCreatedBy")
+  notifications       Notification[]
+  auditLogs           AuditLog[]
+
+  @@index([role])
+  @@map("users")
+}
+
+model RefreshToken {
+  id        String    @id @default(cuid())
+  userId    String
+  tokenHash String    @unique @db.VarChar(255)
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("refresh_tokens")
+}
+
+model PasswordResetToken {
+  id        String    @id @default(cuid())
+  userId    String
+  tokenHash String    @unique @db.VarChar(255)
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("password_reset_tokens")
+}
+
+model College {
+  id            String   @id @default(cuid())
+  name          String   @db.VarChar(200)
+  code          String   @unique @db.VarChar(50)
+  city          String   @db.VarChar(100)
+  state         String   @db.VarChar(100)
+  country       String   @default("India") @db.VarChar(100)
+  accreditation String?  @db.VarChar(100)
+  website       String?  @db.VarChar(255)
+  isActive      Boolean  @default(true)
+  adminUserId   String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  adminUser     User?                          @relation("CollegeAdmin", fields: [adminUserId], references: [id], onDelete: SetNull)
+  departments   Department[]
+  courses       Course[]
+  consultancies CollegeConsultancyPermission[]
+  applications  AdmissionApplication[]
+
+  @@index([city, state])
+  @@map("colleges")
+}
+
+model Department {
+  id        String   @id @default(cuid())
+  collegeId String
+  name      String   @db.VarChar(150)
+  code      String   @db.VarChar(50)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  college College  @relation(fields: [collegeId], references: [id], onDelete: Cascade)
+  courses Course[]
+
+  @@unique([collegeId, code])
+  @@map("departments")
+}
+
+model Course {
+  id             String   @id @default(cuid())
+  collegeId      String
+  departmentId   String?
+  name           String   @db.VarChar(200)
+  code           String   @db.VarChar(50)
+  degreeType     String   @db.VarChar(50)
+  durationYears  Int
+  intakeCapacity Int
+  tuitionFee     Decimal  @db.Decimal(12, 2)
+  bookingFee     Decimal  @db.Decimal(12, 2)
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  college      College                @relation(fields: [collegeId], references: [id], onDelete: Cascade)
+  department   Department?            @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  seatQuotas   SeatQuota[]
+  applications AdmissionApplication[]
+
+  @@unique([collegeId, code])
+  @@index([collegeId, isActive])
+  @@map("courses")
+}
+
+model Student {
+  id            String    @id @default(cuid())
+  userId        String    @unique
+  dateOfBirth   DateTime?
+  gender        String?   @db.VarChar(30)
+  category      String?   @db.VarChar(50)
+  guardianName  String?   @db.VarChar(150)
+  guardianPhone String?   @db.VarChar(20)
+  address       String?   @db.Text
+  academicScore Decimal?  @db.Decimal(5, 2)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  user         User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  seatHolds    SeatHold[]
+  bookings     SeatBooking[]
+  applications AdmissionApplication[]
+  payments     Payment[]
+  documents    Document[]
+
+  @@map("students")
+}
+
+model Consultancy {
+  id             String   @id @default(cuid())
+  name           String   @db.VarChar(200)
+  code           String   @unique @db.VarChar(50)
+  registrationNo String?  @unique @db.VarChar(100)
+  email          String   @unique @db.VarChar(191)
+  phone          String   @db.VarChar(20)
+  city           String   @db.VarChar(100)
+  state          String   @db.VarChar(100)
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  staff              ConsultancyStaff[]
+  collegePermissions CollegeConsultancyPermission[]
+  allocations        ConsultancyAllocation[]
+  seatHolds          SeatHold[]
+  bookings           SeatBooking[]
+  applications       AdmissionApplication[]
+
+  @@map("consultancies")
+}
+
+model ConsultancyStaff {
+  id            String   @id @default(cuid())
+  consultancyId String
+  userId        String
+  designation   String   @db.VarChar(100)
+  isActive      Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  consultancy Consultancy @relation(fields: [consultancyId], references: [id], onDelete: Cascade)
+  user        User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([consultancyId, userId])
+  @@map("consultancy_staff")
+}
+
+model CollegeConsultancyPermission {
+  id             String           @id @default(cuid())
+  collegeId      String
+  consultancyId  String
+  status         PermissionStatus @default(PENDING)
+  commissionRate Decimal          @default(0) @db.Decimal(5, 2)
+  approvedBy     String?
+  approvedAt     DateTime?
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+
+  college     College     @relation(fields: [collegeId], references: [id], onDelete: Cascade)
+  consultancy Consultancy @relation(fields: [consultancyId], references: [id], onDelete: Cascade)
+
+  @@unique([collegeId, consultancyId])
+  @@index([status])
+  @@map("college_consultancy_permissions")
+}
+
+model SeatQuota {
+  id             String    @id @default(cuid())
+  courseId       String
+  academicYear   String    @db.VarChar(20)
+  quotaType      QuotaType @default(GENERAL)
+  totalSeats     Int
+  availableSeats Int
+  heldSeats      Int       @default(0)
+  bookedSeats    Int       @default(0)
+  version        Int       @default(0)
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  course      Course                  @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  allocations ConsultancyAllocation[]
+  seatHolds   SeatHold[]
+  bookings    SeatBooking[]
+
+  @@unique([courseId, academicYear, quotaType])
+  @@index([academicYear])
+  @@map("seat_quotas")
+}
+
+model ConsultancyAllocation {
+  id             String    @id @default(cuid())
+  seatQuotaId    String
+  consultancyId  String
+  allocatedSeats Int
+  usedSeats      Int       @default(0)
+  validFrom      DateTime?
+  validUntil     DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  seatQuota   SeatQuota   @relation(fields: [seatQuotaId], references: [id], onDelete: Cascade)
+  consultancy Consultancy @relation(fields: [consultancyId], references: [id], onDelete: Cascade)
+
+  @@unique([seatQuotaId, consultancyId])
+  @@map("consultancy_allocations")
+}
+
+model SeatHold {
+  id              String         @id @default(cuid())
+  seatQuotaId     String
+  studentId       String
+  consultancyId   String?
+  createdByUserId String
+  status          SeatHoldStatus @default(ACTIVE)
+  idempotencyKey  String         @unique @db.VarChar(128)
+  expiresAt       DateTime
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  seatQuota     SeatQuota    @relation(fields: [seatQuotaId], references: [id], onDelete: Restrict)
+  student       Student      @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  consultancy   Consultancy? @relation(fields: [consultancyId], references: [id], onDelete: SetNull)
+  createdByUser User         @relation("HoldCreatedBy", fields: [createdByUserId], references: [id], onDelete: Restrict)
+  booking       SeatBooking?
+
+  @@index([status, expiresAt])
+  @@index([studentId, seatQuotaId])
+  @@map("seat_holds")
+}
+
+model SeatBooking {
+  id              String        @id @default(cuid())
+  bookingCode     String        @unique @db.VarChar(50)
+  seatQuotaId     String
+  seatHoldId      String?       @unique
+  studentId       String
+  consultancyId   String?
+  createdByUserId String
+  status          BookingStatus @default(PENDING_PAYMENT)
+  idempotencyKey  String        @unique @db.VarChar(128)
+  bookedAt        DateTime      @default(now())
+  confirmedAt     DateTime?
+  cancelledAt     DateTime?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  seatQuota     SeatQuota             @relation(fields: [seatQuotaId], references: [id], onDelete: Restrict)
+  seatHold      SeatHold?             @relation(fields: [seatHoldId], references: [id], onDelete: SetNull)
+  student       Student               @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  consultancy   Consultancy?          @relation(fields: [consultancyId], references: [id], onDelete: SetNull)
+  createdByUser User                  @relation("BookingCreatedBy", fields: [createdByUserId], references: [id], onDelete: Restrict)
+  application   AdmissionApplication?
+  payments      Payment[]
+
+  @@index([studentId, status])
+  @@index([seatQuotaId, status])
+  @@map("seat_bookings")
+}
+
+model AdmissionApplication {
+  id                String            @id @default(cuid())
+  applicationNumber String            @unique @db.VarChar(50)
+  bookingId         String            @unique
+  studentId         String
+  courseId          String
+  collegeId         String
+  consultancyId     String?
+  status            ApplicationStatus @default(DRAFT)
+  remarks           String?           @db.Text
+  submittedAt       DateTime?
+  reviewedBy        String?
+  reviewedAt        DateTime?
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
+
+  booking     SeatBooking  @relation(fields: [bookingId], references: [id], onDelete: Restrict)
+  student     Student      @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  course      Course       @relation(fields: [courseId], references: [id], onDelete: Restrict)
+  college     College      @relation(fields: [collegeId], references: [id], onDelete: Restrict)
+  consultancy Consultancy? @relation(fields: [consultancyId], references: [id], onDelete: SetNull)
+  documents   Document[]
+
+  @@index([collegeId, status])
+  @@index([studentId, status])
+  @@map("admission_applications")
+}
+
+model Payment {
+  id                String        @id @default(cuid())
+  bookingId         String
+  studentId         String
+  amount            Decimal       @db.Decimal(12, 2)
+  currency          String        @default("INR") @db.VarChar(10)
+  status            PaymentStatus @default(CREATED)
+  razorpayOrderId   String?       @unique @db.VarChar(100)
+  razorpayPaymentId String?       @unique @db.VarChar(100)
+  razorpaySignature String?       @db.VarChar(255)
+  idempotencyKey    String        @unique @db.VarChar(128)
+  metadata          Json?
+  paidAt            DateTime?
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+
+  booking SeatBooking @relation(fields: [bookingId], references: [id], onDelete: Restrict)
+  student Student     @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  refunds Refund[]
+
+  @@index([bookingId, status])
+  @@map("payments")
+}
+
+model Refund {
+  id               String       @id @default(cuid())
+  paymentId        String
+  amount           Decimal      @db.Decimal(12, 2)
+  reason           String       @db.VarChar(255)
+  status           RefundStatus @default(REQUESTED)
+  razorpayRefundId String?      @unique @db.VarChar(100)
+  processedAt      DateTime?
+  createdAt        DateTime     @default(now())
+  updatedAt        DateTime     @updatedAt
+
+  payment Payment @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+
+  @@index([paymentId, status])
+  @@map("refunds")
+}
+
+model Document {
+  id              String         @id @default(cuid())
+  studentId       String
+  applicationId   String?
+  docType         DocumentType
+  fileName        String         @db.VarChar(255)
+  fileUrl         String         @db.VarChar(500)
+  mimeType        String         @db.VarChar(100)
+  fileSizeBytes   Int
+  status          DocumentStatus @default(PENDING)
+  verifiedBy      String?
+  verifiedAt      DateTime?
+  rejectionReason String?        @db.VarChar(255)
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  student     Student               @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  application AdmissionApplication? @relation(fields: [applicationId], references: [id], onDelete: SetNull)
+
+  @@index([studentId, status])
+  @@index([applicationId])
+  @@map("documents")
+}
+
+model Notification {
+  id        String              @id @default(cuid())
+  userId    String
+  channel   NotificationChannel
+  title     String              @db.VarChar(200)
+  message   String              @db.Text
+  status    NotificationStatus  @default(QUEUED)
+  metadata  Json?
+  sentAt    DateTime?
+  readAt    DateTime?
+  createdAt DateTime            @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, status])
+  @@map("notifications")
+}
+
+model AuditLog {
+  id          String   @id @default(cuid())
+  actorUserId String?
+  action      String   @db.VarChar(120)
+  entityType  String   @db.VarChar(80)
+  entityId    String?  @db.VarChar(100)
+  ipAddress   String?  @db.VarChar(64)
+  userAgent   String?  @db.VarChar(255)
+  metadata    Json?
+  createdAt   DateTime @default(now())
+
+  actor User? @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([entityType, entityId])
+  @@index([actorUserId, createdAt])
+  @@map("audit_logs")
+}
+

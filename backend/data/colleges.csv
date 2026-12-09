@@ -1,0 +1,101 @@
+name,code,city,state,country,accreditation,website
+National Institute of Engineering & Technology,NIET-BLR-001,Bengaluru,Karnataka,India,NAAC A+,https://niet-blr.edu.in
+Apex Institute of Management & Sciences,AIMS-PUN-002,Pune,Maharashtra,India,NAAC A,https://aims-pun.edu.in
+Horizon School of Computing,HSC-HYD-003,Hyderabad,Telangana,India,NBA Accredited,https://hsc-hyd.edu.in
+Vanguard Institute of Technology,VIT-CHN-004,Chennai,Tamil Nadu,India,NAAC A++,https://vit-chn.edu.in
+Deccan College of Engineering,DCE-HYD-005,Hyderabad,Telangana,India,NAAC A+,https://dce-hyd.edu.in
+Malabar Institute of Science & Tech,MIST-KOC-006,Kochi,Kerala,India,NAAC A,https://mist-koc.edu.in
+Western Ghats Engineering College,WGEC-MYS-007,Mysuru,Karnataka,India,NBA Accredited,https://wgec-mys.edu.in
+Sahyadri Institute of Management,SIM-MUM-008,Mumbai,Maharashtra,India,NAAC A+,https://sim-mum.edu.in
+Indraprastha School of Engineering,ISE-DEL-009,New Delhi,Delhi,India,NAAC A++,https://ise-del.edu.in
+Ganga Valley Institute of Technology,GVIT-LKO-010,Lucknow,Uttar Pradesh,India,NAAC A,https://gvit-lko.edu.in
+Sabarmati College of Engineering,SCE-AMD-011,Ahmedabad,Gujarat,India,NAAC A+,https://sce-amd.edu.in
+Aravalli Institute of Technology,AIT-JAI-012,Jaipur,Rajasthan,India,NAAC A,https://ait-jai.edu.in
+Eastern Coastal Engineering College,ECEC-BBS-013,Bhubaneswar,Odisha,India,NBA Accredited,https://ecec-bbs.edu.in
+Bengal Institute of Information Tech,BIIT-KOL-014,Kolkata,West Bengal,India,NAAC A+,https://biit-kol.edu.in
+Vindhya School of Business & Tech,VSBT-BPL-015,Bhopal,Madhya Pradesh,India,NAAC B++,https://vsbt-bpl.edu.in
+Narmada Institute of Engineering,NIE-IND-016,Indore,Madhya Pradesh,India,NAAC A,https://nie-ind.edu.in
+Sutlej College of Technology,SCT-CHD-017,Chandigarh,Chandigarh,India,NAAC A+,https://sct-chd.edu.in
+Himalayan Institute of Computing,HIC-DDN-018,Dehradun,Uttarakhand,India,NAAC A,https://hic-ddn.edu.in
+Kaveri Engineering & Research Academy,KERA-TRI-019,Tiruchirappalli,Tamil Nadu,India,NAAC A+,https://kera-tri.edu.in
+Coromandel Institute of Technology,CIT-COI-020,Coimbatore,Tamil Nadu,India,NAAC A++,https://cit-coi.edu.in
+Travancore School of Engineering,TSE-TVM-021,Thiruvananthapuram,Kerala,India,NAAC A,https://tse-tvm.edu.in
+Backwater Institute of Management,BIM-KZK-022,Kozhikode,Kerala,India,NAAC A,https://bim-kzk.edu.in
+Tungabhadra College of Computing,TCC-HUB-023,Hubballi,Karnataka,India,NBA Accredited,https://tcc-hub.edu.in
+Coastal Karnataka Tech University,CKTU-MNG-024,Mangaluru,Karnataka,India,NAAC A+,https://cktu-mng.edu.in
+Godavari Institute of Engineering,GIE-NAS-025,Nashik,Maharashtra,India,NAAC A,https://gie-nas.edu.in
+Vidarbha School of Technology,VST-NGP-026,Nagpur,Maharashtra,India,NAAC A+,https://vst-ngp.edu.in
+Marathwada College of Engineering,MCE-AUR-027,Chhatrapati Sambhajinagar,Maharashtra,India,NAAC B++,https://mce-aur.edu.in
+Konkan Institute of Maritime & Tech,KIMT-THN-028,Thane,Maharashtra,India,NAAC A,https://kimt-thn.edu.in
+Noida Global Engineering Academy,NGEA-NOI-029,Noida,Uttar Pradesh,India,NAAC A+,https://ngea-noi.edu.in
+Doab Institute of Science & Tech,DIST-KNP-030,Kanpur,Uttar Pradesh,India,NAAC A,https://dist-knp.edu.in
+Varanasi School of Computing,VSC-VNS-031,Varanasi,Uttar Pradesh,India,NAAC A+,https://vsc-vns.edu.in
+Taj City Institute of Technology,TCIT-AGR-032,Agra,Uttar Pradesh,India,NAAC B++,https://tcit-agr.edu.in
+Saurashtra College of Engineering,SCE-RJK-033,Rajkot,Gujarat,India,NAAC A,https://sce-rjk.edu.in
+Diamond City Tech Institute,DCTI-SRT-034,Surat,Gujarat,India,NAAC A+,https://dcti-srt.edu.in
+Vadodara School of Management,VSM-BDQ-035,Vadodara,Gujarat,India,NAAC A,https://vsm-bdq.edu.in
+Mewar Institute of Engineering,MIE-UDR-036,Udaipur,Rajasthan,India,NAAC A,https://mie-udr.edu.in
+Marwar College of Technology,MCT-JDH-037,Jodhpur,Rajasthan,India,NAAC A+,https://mct-jdh.edu.in
+Chambal Institute of Computing,CIC-KOT-038,Kota,Rajasthan,India,NBA Accredited,https://cic-kot.edu.in
+Kalinga School of Engineering,KSE-CTC-039,Cuttack,Odisha,India,NAAC A,https://kse-ctc.edu.in
+Hooghly Institute of Technology,HIT-HWH-040,Howrah,West Bengal,India,NAAC A+,https://hit-hwh.edu.in
+Siliguri Academy of Engineering,SAE-SLG-041,Siliguri,West Bengal,India,NAAC B++,https://sae-slg.edu.in
+Durgapur Institute of Sciences,DIS-DGP-042,Durgapur,West Bengal,India,NAAC A,https://dis-dgp.edu.in
+Brahmaputra College of Engineering,BCE-GUW-043,Guwahati,Assam,India,NAAC A+,https://bce-guw.edu.in
+Magadha Institute of Technology,MIT-PAT-044,Patna,Bihar,India,NAAC A,https://mit-pat.edu.in
+Chota Nagpur School of Mining & Tech,CNSMT-RNC-045,Ranchi,Jharkhand,India,NAAC A+,https://cnsmt-rnc.edu.in
+Steel City Engineering College,SCEC-JSR-046,Jamshedpur,Jharkhand,India,NAAC A+,https://scec-jsr.edu.in
+Mahanadi Institute of Computing,MIC-RPR-047,Raipur,Chhattisgarh,India,NAAC A,https://mic-rpr.edu.in
+Doaba College of Engineering,DCE-JLD-048,Jalandhar,Punjab,India,NAAC A+,https://dce-jld.edu.in
+Malwa Institute of Management,MIM-LDH-049,Ludhiana,Punjab,India,NAAC A,https://mim-ldh.edu.in
+Golden Temple Tech University,GTTU-ASR-050,Amritsar,Punjab,India,NAAC A+,https://gttu-asr.edu.in
+Gurugram School of AI & Data,GSAID-GGN-051,Gurugram,Haryana,India,NAAC A++,https://gsaid-ggn.edu.in
+Kurukshetra Institute of Engineering,KIE-KKR-052,Kurukshetra,Haryana,India,NAAC A,https://kie-kkr.edu.in
+Faridabad College of Technology,FCT-FBD-053,Faridabad,Haryana,India,NAAC B++,https://fct-fbd.edu.in
+Shimla Hill Institute of Tech,SHIT-SML-054,Shimla,Himachal Pradesh,India,NAAC A,https://shit-sml.edu.in
+Jammu Valley Engineering College,JVEC-JMU-055,Jammu,Jammu and Kashmir,India,NAAC A,https://jvec-jmu.edu.in
+Amaravati School of Computing,ASC-VJA-056,Vijayawada,Andhra Pradesh,India,NAAC A+,https://asc-vja.edu.in
+Vizag Port Institute of Technology,VPIT-VIZ-057,Visakhapatnam,Andhra Pradesh,India,NAAC A++,https://vpit-viz.edu.in
+Tirupati College of Engineering,TCE-TIR-058,Tirupati,Andhra Pradesh,India,NAAC A,https://tce-tir.edu.in
+Warangal Institute of Applied Sciences,WIAS-WGL-059,Warangal,Telangana,India,NAAC A+,https://wias-wgl.edu.in
+Madurai Meenakshi Tech College,MMTC-MDU-060,Madurai,Tamil Nadu,India,NAAC A+,https://mmtc-mdu.edu.in
+Salem School of Engineering,SSE-SLM-061,Salem,Tamil Nadu,India,NAAC A,https://sse-slm.edu.in
+Vellore Frontier Institute of Tech,VFIT-VLR-062,Vellore,Tamil Nadu,India,NAAC A++,https://vfit-vlr.edu.in
+Thrissur Cultural Engineering Academy,TCEA-TCR-063,Thrissur,Kerala,India,NAAC A,https://tcea-tcr.edu.in
+Kannur Institute of Computing,KIC-KNR-064,Kannur,Kerala,India,NAAC B++,https://kic-knr.edu.in
+Belagavi School of Robotics,BSR-BGM-065,Belagavi,Karnataka,India,NAAC A,https://bsr-bgm.edu.in
+Shivamogga Institute of Tech,SIT-SMG-066,Shivamogga,Karnataka,India,NAAC A,https://sit-smg.edu.in
+Kolhapur College of Engineering,KCE-KOP-067,Kolhapur,Maharashtra,India,NAAC A+,https://kce-kop.edu.in
+Solapur Institute of Technology,SIT-SUR-068,Solapur,Maharashtra,India,NAAC B++,https://sit-sur.edu.in
+Gwalior Academy of Computing,GAC-GWL-069,Gwalior,Madhya Pradesh,India,NAAC A+,https://gac-gwl.edu.in
+Jabalpur School of Engineering,JSE-JBP-070,Jabalpur,Madhya Pradesh,India,NAAC A,https://jse-jbp.edu.in
+Prayagraj Institute of Sciences,PIS-PRY-071,Prayagraj,Uttar Pradesh,India,NAAC A+,https://pis-pry.edu.in
+Meerut College of Technology,MCT-MRT-072,Meerut,Uttar Pradesh,India,NAAC B++,https://mct-mrt.edu.in
+Ghaziabad Engineering & Mgmt Inst,GEMI-GZB-073,Ghaziabad,Uttar Pradesh,India,NAAC A,https://gemi-gzb.edu.in
+Gandhinagar Institute of Data Sci,GIDS-GNR-074,Gandhinagar,Gujarat,India,NAAC A++,https://gids-gnr.edu.in
+Bhavnagar College of Engineering,BCE-BHV-075,Bhavnagar,Gujarat,India,NAAC A,https://bce-bhv.edu.in
+Ajmer School of Technology,AST-AJM-076,Ajmer,Rajasthan,India,NAAC A,https://ast-ajm.edu.in
+Bikaner Institute of Computing,BIC-BKB-077,Bikaner,Rajasthan,India,NAAC B++,https://bic-bkb.edu.in
+Rourkela Industrial Tech College,RITC-ROU-078,Rourkela,Odisha,India,NAAC A+,https://ritc-rou.edu.in
+Kharagpur Frontier Computing Inst,KFCI-KGP-079,Kharagpur,West Bengal,India,NAAC A++,https://kfci-kgp.edu.in
+Asansol Engineering Academy,AEA-ASN-080,Asansol,West Bengal,India,NAAC A,https://aea-asn.edu.in
+Dibrugarh Institute of Technology,DIT-DIB-081,Dibrugarh,Assam,India,NAAC A,https://dit-dib.edu.in
+Shillong Hill School of Computing,SHSC-SHL-082,Shillong,Meghalaya,India,NAAC A,https://shsc-shl.edu.in
+Agartala College of Engineering,ACE-AGR-083,Agartala,Tripura,India,NAAC B++,https://ace-agr.edu.in
+Gaya Institute of Management & Tech,GIMT-GAY-084,Gaya,Bihar,India,NAAC A,https://gimt-gay.edu.in
+Dhanbad School of Applied Tech,DSAT-DHN-085,Dhanbad,Jharkhand,India,NAAC A+,https://dsat-dhn.edu.in
+Bilaspur Engineering College,BEC-BSP-086,Bilaspur,Chhattisgarh,India,NAAC A,https://bec-bsp.edu.in
+Patiala Institute of Engineering,PIE-PTA-087,Patiala,Punjab,India,NAAC A+,https://pie-pta.edu.in
+Bathinda College of Computing,BCC-BTI-088,Bathinda,Punjab,India,NAAC B++,https://bcc-bti.edu.in
+Rohtak School of Management,RSM-ROH-089,Rohtak,Haryana,India,NAAC A,https://rsm-roh.edu.in
+Panipat Institute of Technology,PIT-PNP-090,Panipat,Haryana,India,NAAC A,https://pit-pnp.edu.in
+Haridwar Tech & Science Academy,HTSA-HDW-091,Haridwar,Uttarakhand,India,NAAC A,https://htsa-hdw.edu.in
+Guntur College of Engineering,GCE-GNT-092,Guntur,Andhra Pradesh,India,NAAC A+,https://gce-gnt.edu.in
+Kakinada Institute of Marine Tech,KIMT-KKD-093,Kakinada,Andhra Pradesh,India,NAAC A,https://kimt-kkd.edu.in
+Nizamabad School of Computing,NSC-NZB-094,Nizamabad,Telangana,India,NAAC B++,https://nsc-nzb.edu.in
+Tirunelveli Institute of Sciences,TIS-TEN-095,Tirunelveli,Tamil Nadu,India,NAAC A,https://tis-ten.edu.in
+Erode College of Engineering,ECE-ERO-096,Erode,Tamil Nadu,India,NAAC A+,https://ece-ero.edu.in
+Kottayam Institute of Technology,KIT-KTY-097,Kottayam,Kerala,India,NAAC A+,https://kit-kty.edu.in
+Tumakuru School of Computing,TSC-TMK-098,Tumakuru,Karnataka,India,NAAC A,https://tsc-tmk.edu.in
+Aurangabad Tech & Mgmt Institute,ATMI-IXU-099,Aurangabad,Maharashtra,India,NAAC A,https://atmi-ixu.edu.in
+Puducherry Coastal Engineering Inst,PCEI-PNY-100,Puducherry,Puducherry,India,NAAC A+,https://pcei-pny.edu.in

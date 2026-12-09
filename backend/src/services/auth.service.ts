@@ -1,0 +1,665 @@
+import { UserRole } from "@prisma/client";
+import { prisma } from "../config/database";
+import { env } from "../config/env";
+import { blacklistAccessToken } from "../config/redis";
+import { AppError } from "../utils/appError";
+import {
+  generateSecureToken,
+  hashPassword,
+  hashToken,
+  verifyPassword,
+} from "./password.service";
+import { issueStudentOtp, verifyStudentOtp } from "./otp.service";
+import {
+  issueTokenPair,
+  revokeAllUserRefreshTokens,
+  revokeRefreshToken,
+  rotateRefreshToken,
+} from "./token.service";
+
+function sanitizeUser(user: {
+  id: string;
+  email: string;
+  phone: string | null;
+  fullName: string;
+  role: UserRole;
+  isActive: boolean;
+  emailVerified: boolean;
+  lastLoginAt: Date | null;
+  createdAt: Date;
+  updatedAt: Date;
+  managedColleges?: Array<{ id: string; name: string; code: string }>;
+  consultancyStaff?: Array<{
+    id: string;
+    designation: string;
+    isActive: boolean;
+    consultancy: { id: string; name: string; code: string; isActive: boolean };
+  }>;
+  studentProfile?: { id: string } | null;
+}) {
+  return {
+    id: user.id,
+    email: user.email,
+    phone: user.phone,
+    fullName: user.fullName,
+    role: user.role,
+    isActive: user.isActive,
+    emailVerified: user.emailVerified,
+    lastLoginAt: user.lastLoginAt,
+    createdAt: user.createdAt,
+    updatedAt: user.updatedAt,
+    college: user.managedColleges?.[0] ?? null,
+    consultancy: user.consultancyStaff?.[0]?.consultancy ?? null,
+    designation: user.consultancyStaff?.[0]?.designation ?? null,
+    studentId: user.studentProfile?.id ?? null,
+  };
+}
+
+export async function registerStudent(input: {
+  fullName: string;
+  email: string;
+  phone?: string;
+  password: string;
+  dateOfBirth?: string;
+  gender?: string;
+  category?: string;
+  guardianName?: string;
+  guardianPhone?: string;
+  address?: string;
+}) {
+  const existingEmail = await prisma.user.findUnique({
+    where: { email: input.email },
+  });
+  if (existingEmail) {
+    throw new AppError("Email is already registered", 409, "EMAIL_EXISTS");
+  }
+
+  if (input.phone) {
+    const existingPhone = await prisma.user.findUnique({
+      where: { phone: input.phone },
+    });
+    if (existingPhone) {
+      throw new AppError("Phone number is already registered", 409, "PHONE_EXISTS");
+    }
+  }
+
+  const passwordHash = await hashPassword(input.password);
+
+  const user = await prisma.$transaction(async (tx) => {
+    const createdUser = await tx.user.create({
+      data: {
+        email: input.email,
+        phone: input.phone ?? null,
+        passwordHash,
+        fullName: input.fullName,
+        role: UserRole.STUDENT,
+        isActive: true,
+      },
+    });
+
+    await tx.student.create({
+      data: {
+        userId: createdUser.id,
+        dateOfBirth: input.dateOfBirth ? new Date(input.dateOfBirth) : null,
+        gender: input.gender ?? null,
+        category: input.category ?? null,
+        guardianName: input.guardianName ?? null,
+        guardianPhone: input.guardianPhone ?? null,
+        address: input.address ?? null,
+      },
+    });
+
+    await tx.auditLog.create({
+      data: {
+        actorUserId: createdUser.id,
+        action: "STUDENT_REGISTERED",
+        entityType: "User",
+        entityId: createdUser.id,
+      },
+    });
+
+    return tx.user.findUniqueOrThrow({
+      where: { id: createdUser.id },
+      include: {
+        studentProfile: { select: { id: true } },
+      },
+    });
+  });
+
+  const tokens = await issueTokenPair(user);
+
+  return {
+    user: sanitizeUser(user),
+    ...tokens,
+  };
+}
+
+export async function registerConsultancy(input: {
+  fullName: string;
+  email: string;
+  phone: string;
+  password: string;
+  consultancyName: string;
+  consultancyCode: string;
+  registrationNo: string;
+  consultancyEmail?: string;
+  consultancyPhone?: string;
+  city: string;
+  state: string;
+}) {
+  const consultancyEmail = input.consultancyEmail ?? input.email;
+  const consultancyPhone = input.consultancyPhone ?? input.phone;
+
+  const [existingUser, existingConsultancy] = await Promise.all([
+    prisma.user.findFirst({
+      where: {
+        OR: [{ email: input.email }, { phone: input.phone }],
+      },
+    }),
+    prisma.consultancy.findFirst({
+      where: {
+        OR: [
+          { code: input.consultancyCode.toUpperCase() },
+          { email: consultancyEmail },
+          ...(input.registrationNo ? [{ registrationNo: input.registrationNo }] : []),
+        ],
+      },
+    }),
+  ]);
+
+  if (existingUser) {
+    throw new AppError(
+      "A user with this email or phone already exists",
+      409,
+      "USER_EXISTS"
+    );
+  }
+  if (existingConsultancy) {
+    throw new AppError(
+      "A consultancy with this code, email, or registration number already exists",
+      409,
+      "CONSULTANCY_EXISTS"
+    );
+  }
+
+  const passwordHash = await hashPassword(input.password);
+
+  const result = await prisma.$transaction(async (tx) => {
+    // Consultancy accounts remain pending (isActive: false) until Super Admin approval
+    const user = await tx.user.create({
+      data: {
+        email: input.email,
+        phone: input.phone,
+        passwordHash,
+        fullName: input.fullName,
+        role: UserRole.CONSULTANCY_ADMIN,
+        isActive: false,
+      },
+    });
+
+    const consultancy = await tx.consultancy.create({
+      data: {
+        name: input.consultancyName,
+        code: input.consultancyCode.toUpperCase(),
+        registrationNo: input.registrationNo ?? null,
+        email: consultancyEmail,
+        phone: consultancyPhone,
+        city: input.city,
+        state: input.state,
+        isActive: false,
+      },
+    });
+
+    await tx.consultancyStaff.create({
+      data: {
+        consultancyId: consultancy.id,
+        userId: user.id,
+        designation: "Consultancy Admin",
+        isActive: true,
+      },
+    });
+
+    await tx.auditLog.create({
+      data: {
+        actorUserId: user.id,
+        action: "CONSULTANCY_REGISTRATION_SUBMITTED",
+        entityType: "Consultancy",
+        entityId: consultancy.id,
+      },
+    });
+
+    return { user, consultancy };
+  });
+
+  return {
+    status: "PENDING_APPROVAL",
+    message: "Consultancy registration submitted and is pending Super Admin approval",
+    user: {
+      id: result.user.id,
+      email: result.user.email,
+      fullName: result.user.fullName,
+      role: result.user.role,
+      isActive: result.user.isActive,
+    },
+    consultancy: {
+      id: result.consultancy.id,
+      name: result.consultancy.name,
+      code: result.consultancy.code,
+      isActive: result.consultancy.isActive,
+    },
+  };
+}
+
+export async function login(
+  input: { email: string; password: string; role?: UserRole },
+  expectedRoles?: UserRole[]
+) {
+  const user = await prisma.user.findUnique({
+    where: { email: input.email },
+    include: {
+      managedColleges: { select: { id: true, name: true, code: true } },
+      consultancyStaff: {
+        where: { isActive: true },
+        include: {
+          consultancy: { select: { id: true, name: true, code: true, isActive: true } },
+        },
+        take: 1,
+      },
+      studentProfile: { select: { id: true } },
+    },
+  });
+
+  if (!user) {
+    throw new AppError("Invalid email or password", 401, "INVALID_CREDENTIALS");
+  }
+
+  const passwordMatches = await verifyPassword(input.password, user.passwordHash);
+  if (!passwordMatches) {
+    throw new AppError("Invalid email or password", 401, "INVALID_CREDENTIALS");
+  }
+
+  const allowedRoles = expectedRoles ?? (input.role ? [input.role] : undefined);
+  if (allowedRoles && !allowedRoles.includes(user.role)) {
+    throw new AppError(
+      "This account does not have access to the selected login portal",
+      403,
+      "ROLE_MISMATCH"
+    );
+  }
+
+  if (!user.isActive) {
+    if (
+      user.role === UserRole.CONSULTANCY_ADMIN &&
+      user.consultancyStaff[0]?.consultancy.isActive === false
+    ) {
+      throw new AppError(
+        "Your consultancy account is pending Super Admin approval",
+        403,
+        "PENDING_APPROVAL"
+      );
+    }
+    throw new AppError("Your account has been deactivated", 403, "ACCOUNT_INACTIVE");
+  }
+
+  if (
+    (user.role === UserRole.CONSULTANCY_ADMIN || user.role === UserRole.CONSULTANCY_STAFF) &&
+    user.consultancyStaff[0]?.consultancy &&
+    !user.consultancyStaff[0].consultancy.isActive
+  ) {
+    throw new AppError(
+      "Your consultancy is currently inactive or pending approval",
+      403,
+      "CONSULTANCY_INACTIVE"
+    );
+  }
+
+  await prisma.user.update({
+    where: { id: user.id },
+    data: { lastLoginAt: new Date() },
+  });
+
+  const tokens = await issueTokenPair(user);
+
+  return {
+    user: sanitizeUser(user),
+    ...tokens,
+  };
+}
+
+export async function requestStudentOtpLogin(input: {
+  email?: string;
+  phone?: string;
+}) {
+  const user = await prisma.user.findFirst({
+    where: {
+      role: UserRole.STUDENT,
+      ...(input.email ? { email: input.email } : { phone: input.phone }),
+    },
+  });
+
+  if (!user) {
+    throw new AppError("Student account not found", 404, "STUDENT_NOT_FOUND");
+  }
+
+  if (!user.isActive) {
+    throw new AppError("Your account has been deactivated", 403, "ACCOUNT_INACTIVE");
+  }
+
+  const { otp, expiresInSeconds } = await issueStudentOtp(user.id);
+
+  await prisma.auditLog.create({
+    data: {
+      actorUserId: user.id,
+      action: "STUDENT_OTP_REQUESTED",
+      entityType: "User",
+      entityId: user.id,
+      metadata: { channel: input.email ? "EMAIL" : "SMS" },
+    },
+  });
+
+  return {
+    message: "OTP sent successfully",
+    expiresInSeconds,
+    ...(env.NODE_ENV !== "production" ? { devOtp: otp } : {}),
+  };
+}
+
+export async function verifyStudentOtpLogin(input: {
+  email?: string;
+  phone?: string;
+  otp: string;
+}) {
+  const user = await prisma.user.findFirst({
+    where: {
+      role: UserRole.STUDENT,
+      ...(input.email ? { email: input.email } : { phone: input.phone }),
+    },
+    include: {
+      managedColleges: { select: { id: true, name: true, code: true } },
+      consultancyStaff: {
+        where: { isActive: true },
+        include: {
+          consultancy: { select: { id: true, name: true, code: true, isActive: true } },
+        },
+        take: 1,
+      },
+      studentProfile: { select: { id: true } },
+    },
+  });
+
+  if (!user) {
+    throw new AppError("Student account not found", 404, "STUDENT_NOT_FOUND");
+  }
+
+  if (!user.isActive) {
+    throw new AppError("Your account has been deactivated", 403, "ACCOUNT_INACTIVE");
+  }
+
+  const verification = await verifyStudentOtp(user.id, input.otp);
+  if (!verification.valid) {
+    if (verification.reason === "TOO_MANY_ATTEMPTS") {
+      throw new AppError(
+        "Too many failed OTP attempts. Please request a new OTP.",
+        429,
+        "OTP_ATTEMPTS_EXCEEDED"
+      );
+    }
+    throw new AppError("Invalid or expired OTP", 401, "INVALID_OTP");
+  }
+
+  const updatedUser = await prisma.user.update({
+    where: { id: user.id },
+    data: {
+      lastLoginAt: new Date(),
+      ...(input.email && !user.emailVerified ? { emailVerified: true } : {}),
+    },
+    include: {
+      managedColleges: { select: { id: true, name: true, code: true } },
+      consultancyStaff: {
+        where: { isActive: true },
+        include: {
+          consultancy: { select: { id: true, name: true, code: true, isActive: true } },
+        },
+        take: 1,
+      },
+      studentProfile: { select: { id: true } },
+    },
+  });
+
+  await prisma.auditLog.create({
+    data: {
+      actorUserId: user.id,
+      action: "STUDENT_OTP_LOGIN",
+      entityType: "User",
+      entityId: user.id,
+    },
+  });
+
+  const tokens = await issueTokenPair(updatedUser);
+
+  return {
+    user: sanitizeUser(updatedUser),
+    ...tokens,
+  };
+}
+
+export async function refreshSession(rawRefreshToken: string) {
+  const rotated = await rotateRefreshToken(rawRefreshToken);
+
+  const user = await prisma.user.findUniqueOrThrow({
+    where: { id: rotated.user.id },
+    include: {
+      managedColleges: { select: { id: true, name: true, code: true } },
+      consultancyStaff: {
+        where: { isActive: true },
+        include: {
+          consultancy: { select: { id: true, name: true, code: true, isActive: true } },
+        },
+        take: 1,
+      },
+      studentProfile: { select: { id: true } },
+    },
+  });
+
+  return {
+    user: sanitizeUser(user),
+    accessToken: rotated.accessToken,
+    refreshToken: rotated.refreshToken,
+    expiresIn: rotated.expiresIn,
+  };
+}
+
+export async function logout(params: {
+  userId?: string;
+  tokenJti?: string;
+  tokenExp?: number;
+  refreshToken?: string;
+}) {
+  if (params.refreshToken) {
+    await revokeRefreshToken(params.refreshToken);
+  } else if (params.userId) {
+    await revokeAllUserRefreshTokens(params.userId);
+  }
+
+  if (params.tokenJti && params.tokenExp) {
+    const ttlSeconds = Math.max(0, params.tokenExp - Math.floor(Date.now() / 1000));
+    await blacklistAccessToken(params.tokenJti, ttlSeconds);
+  }
+
+  return { loggedOut: true };
+}
+
+export async function forgotPassword(email: string) {
+  const user = await prisma.user.findUnique({ where: { email } });
+
+  if (!user || !user.isActive) {
+    return {
+      message: "If an active account exists with that email, a reset link has been issued.",
+    };
+  }
+
+  const rawToken = generateSecureToken(32);
+  const tokenHash = hashToken(rawToken);
+  const expiresAt = new Date(
+    Date.now() + env.PASSWORD_RESET_TTL_MINUTES * 60 * 1000
+  );
+
+  await prisma.passwordResetToken.create({
+    data: {
+      userId: user.id,
+      tokenHash,
+      expiresAt,
+    },
+  });
+
+  await prisma.auditLog.create({
+    data: {
+      actorUserId: user.id,
+      action: "PASSWORD_RESET_REQUESTED",
+      entityType: "User",
+      entityId: user.id,
+    },
+  });
+
+  return {
+    message: "If an active account exists with that email, a reset link has been issued.",
+    ...(env.NODE_ENV !== "production" ? { resetToken: rawToken } : {}),
+  };
+}
+
+export async function resetPassword(input: { token: string; newPassword: string }) {
+  const tokenHash = hashToken(input.token);
+
+  const resetRecord = await prisma.passwordResetToken.findUnique({
+    where: { tokenHash },
+    include: { user: true },
+  });
+
+  if (!resetRecord || resetRecord.usedAt || resetRecord.expiresAt < new Date()) {
+    throw new AppError("Invalid or expired password reset token", 400, "INVALID_RESET_TOKEN");
+  }
+
+  const passwordHash = await hashPassword(input.newPassword);
+
+  await prisma.$transaction([
+    prisma.user.update({
+      where: { id: resetRecord.userId },
+      data: { passwordHash },
+    }),
+    prisma.passwordResetToken.update({
+      where: { id: resetRecord.id },
+      data: { usedAt: new Date() },
+    }),
+    prisma.refreshToken.updateMany({
+      where: { userId: resetRecord.userId, revokedAt: null },
+      data: { revokedAt: new Date() },
+    }),
+    prisma.auditLog.create({
+      data: {
+        actorUserId: resetRecord.userId,
+        action: "PASSWORD_RESET_COMPLETED",
+        entityType: "User",
+        entityId: resetRecord.userId,
+      },
+    }),
+  ]);
+
+  return { message: "Password has been reset successfully" };
+}
+
+export async function changePassword(
+  userId: string,
+  input: { currentPassword: string; newPassword: string }
+) {
+  const user = await prisma.user.findUnique({ where: { id: userId } });
+  if (!user) {
+    throw new AppError("User not found", 404, "USER_NOT_FOUND");
+  }
+
+  const matches = await verifyPassword(input.currentPassword, user.passwordHash);
+  if (!matches) {
+    throw new AppError("Current password is incorrect", 400, "INVALID_CURRENT_PASSWORD");
+  }
+
+  const passwordHash = await hashPassword(input.newPassword);
+
+  await prisma.$transaction([
+    prisma.user.update({
+      where: { id: userId },
+      data: { passwordHash },
+    }),
+    prisma.refreshToken.updateMany({
+      where: { userId, revokedAt: null },
+      data: { revokedAt: new Date() },
+    }),
+    prisma.auditLog.create({
+      data: {
+        actorUserId: userId,
+        action: "PASSWORD_CHANGED",
+        entityType: "User",
+        entityId: userId,
+      },
+    }),
+  ]);
+
+  return { message: "Password updated successfully" };
+}
+
+export async function getCurrentUser(userId: string) {
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    include: {
+      managedColleges: { select: { id: true, name: true, code: true } },
+      consultancyStaff: {
+        where: { isActive: true },
+        include: {
+          consultancy: { select: { id: true, name: true, code: true, isActive: true } },
+        },
+        take: 1,
+      },
+      studentProfile: { select: { id: true } },
+    },
+  });
+
+  if (!user) {
+    throw new AppError("User not found", 404, "USER_NOT_FOUND");
+  }
+
+  return sanitizeUser(user);
+}
+
+export async function updateProfile(
+  userId: string,
+  input: { fullName?: string; phone?: string | null }
+) {
+  if (input.phone) {
+    const existing = await prisma.user.findFirst({
+      where: { phone: input.phone, NOT: { id: userId } },
+    });
+    if (existing) {
+      throw new AppError("Phone number is already in use", 409, "PHONE_EXISTS");
+    }
+  }
+
+  const updated = await prisma.user.update({
+    where: { id: userId },
+    data: {
+      ...(input.fullName !== undefined ? { fullName: input.fullName } : {}),
+      ...(input.phone !== undefined ? { phone: input.phone } : {}),
+    },
+    include: {
+      managedColleges: { select: { id: true, name: true, code: true } },
+      consultancyStaff: {
+        where: { isActive: true },
+        include: {
+          consultancy: { select: { id: true, name: true, code: true, isActive: true } },
+        },
+        take: 1,
+      },
+      studentProfile: { select: { id: true } },
+    },
+  });
+
+  return sanitizeUser(updated);
+}
+
