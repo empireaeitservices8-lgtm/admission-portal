@@ -8,6 +8,7 @@ import {
   collegesApi,
   type BlockedSeatItem,
 } from "@/lib/api-client";
+import { CONSULTANCY_ENABLED } from "@/lib/features";
 
 type FilterTab = "ALL" | "ACTIVE" | "CONVERTED" | "EXPIRED" | "RELEASED";
 
@@ -131,14 +132,18 @@ export default function CollegeBlockedSeatsPage() {
               </div>
             ),
           },
-          {
-            key: "consultancy",
-            header: "Blocked Via",
-            render: (r) =>
-              r.consultancy
-                ? `${r.consultancy.name} (${r.consultancy.code})`
-                : "Direct Student",
-          },
+          ...(CONSULTANCY_ENABLED
+            ? [
+                {
+                  key: "consultancy",
+                  header: "Blocked Via",
+                  render: (r: BlockedSeatItem) =>
+                    r.consultancy
+                      ? `${r.consultancy.name} (${r.consultancy.code})`
+                      : "Direct Student",
+                },
+              ]
+            : []),
           {
             key: "blockedAt",
             header: "Blocked On",

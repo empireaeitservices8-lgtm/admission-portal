@@ -1,0 +1,21 @@
+import { BookingStatus, SeatHoldStatus } from "@prisma/client";
+import { z } from "zod";
+
+export const listBookingsQuerySchema = z.object({
+  query: z.object({
+    search: z.string().trim().max(150).optional(),
+    status: z.nativeEnum(BookingStatus).optional(),
+    page: z.coerce.number().int().min(1).default(1),
+    limit: z.coerce.number().int().min(1).max(100).default(20),
+  }),
+});
+
+export const listSeatHoldsQuerySchema = z.object({
+  query: z.object({
+    search: z.string().trim().max(150).optional(),
+    status: z.nativeEnum(SeatHoldStatus).optional(),
+    page: z.coerce.number().int().min(1).default(1),
+    limit: z.coerce.number().int().min(1).max(100).default(20),
+  }),
+});
+

@@ -14,6 +14,7 @@ import {
 } from "@/components/ui";
 import { useAuth } from "@/lib/auth-context";
 import { INITIAL_APPLICATIONS, type ApplicationRecord } from "@/lib/mock-admin-data";
+import { CONSULTANCY_ENABLED } from "@/lib/features";
 
 export default function CollegeAdminApplicationsPage() {
   const { user } = useAuth();
@@ -172,12 +173,14 @@ export default function CollegeAdminApplicationsPage() {
                   <StatusBadge status={selected.status} />
                 </dd>
               </div>
-              <div>
-                <dt className="text-xs text-slate-500">Consultancy</dt>
-                <dd className="font-medium text-slate-900">
-                  {selected.consultancyName ?? "Direct Applicant"}
-                </dd>
-              </div>
+              {CONSULTANCY_ENABLED && (
+                <div>
+                  <dt className="text-xs text-slate-500">Consultancy</dt>
+                  <dd className="font-medium text-slate-900">
+                    {selected.consultancyName ?? "Direct Applicant"}
+                  </dd>
+                </div>
+              )}
               <div>
                 <dt className="text-xs text-slate-500">Submitted</dt>
                 <dd className="font-medium text-slate-900">{selected.submittedAt}</dd>

@@ -5,31 +5,36 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Building2, Briefcase, ShieldCheck, UserCheck } from "lucide-react";
 import { getDashboardRouteForRole, useAuth } from "@/lib/auth-context";
+import { CONSULTANCY_ENABLED } from "@/lib/features";
 
 const PORTALS = [
   {
     title: "Super Admin Portal",
-    description: "Platform governance, colleges, consultancies, reports, and audit logs.",
+    description: "Platform governance, colleges, reports, and audit logs.",
     href: "/super-admin/login",
     icon: ShieldCheck,
+    consultancyOnly: false,
   },
   {
     title: "College Portal",
     description: "Register your college, set admission dates, manage courses, fees, available seats, and view blocked seats.",
     href: "/college-admin/login",
     icon: Building2,
+    consultancyOnly: false,
   },
   {
     title: "Consultancy Admin Portal",
     description: "Manage consultancy staff, student assignments, and application progress.",
     href: "/consultancy/login",
     icon: Briefcase,
+    consultancyOnly: true,
   },
   {
     title: "Consultancy Staff Portal",
     description: "Assist assigned students, log follow-ups, and track seat bookings.",
     href: "/staff/login",
     icon: UserCheck,
+    consultancyOnly: true,
   },
 ];
 
@@ -54,13 +59,14 @@ export default function HomePage() {
             College Admission &amp; Seat Booking Portals
           </h1>
           <p className="mx-auto mt-2 max-w-2xl text-sm text-slate-600">
-            Select your administrative portal to sign in, or submit a new college or
-            consultancy registration for Super Admin approval.
+            {CONSULTANCY_ENABLED
+              ? "Select your administrative portal to sign in, or submit a new college or consultancy registration for Super Admin approval."
+              : "Select your administrative portal to sign in, or submit a new college registration for Super Admin approval."}
           </p>
         </div>
 
         <div className="mt-10 grid gap-5 sm:grid-cols-2">
-          {PORTALS.map((portal) => {
+          {PORTALS.filter((p) => CONSULTANCY_ENABLED || !p.consultancyOnly).map((portal) => {
             const Icon = portal.icon;
             return (
               <Link
@@ -96,12 +102,14 @@ export default function HomePage() {
           >
             Register Your College
           </Link>
-          <Link
-            href="/register/consultancy"
-            className="rounded-lg border border-slate-200 bg-white px-3.5 py-1.5 font-medium text-blue-600 shadow-xs transition-colors hover:border-blue-300 hover:bg-blue-50/40"
-          >
-            Register Consultancy Partner
-          </Link>
+          {CONSULTANCY_ENABLED && (
+            <Link
+              href="/register/consultancy"
+              className="rounded-lg border border-slate-200 bg-white px-3.5 py-1.5 font-medium text-blue-600 shadow-xs transition-colors hover:border-blue-300 hover:bg-blue-50/40"
+            >
+              Register Consultancy Partner
+            </Link>
+          )}
         </div>
       </div>
     </div>

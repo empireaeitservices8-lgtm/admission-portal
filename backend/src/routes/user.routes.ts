@@ -6,6 +6,7 @@ import {
   authorize,
   requireSelfOrRoles,
 } from "../middlewares/auth.middleware";
+import { requireConsultancyEnabled } from "../middlewares/feature.middleware";
 import { validate } from "../middlewares/validate.middleware";
 import {
   consultancyApprovalSchema,
@@ -30,12 +31,14 @@ router.get(
 
 router.get(
   "/consultancies",
+  requireConsultancyEnabled,
   authorize(UserRole.SUPER_ADMIN),
   userController.listConsultancies
 );
 
 router.patch(
   "/consultancies/:consultancyId/approval",
+  requireConsultancyEnabled,
   authorize(UserRole.SUPER_ADMIN),
   validate(consultancyApprovalSchema),
   userController.approveOrRejectConsultancy
@@ -50,6 +53,7 @@ router.post(
 
 router.post(
   "/consultancy-staff",
+  requireConsultancyEnabled,
   authorize(UserRole.CONSULTANCY_ADMIN),
   validate(createConsultancyStaffSchema),
   userController.createConsultancyStaff

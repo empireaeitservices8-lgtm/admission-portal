@@ -21,6 +21,7 @@ import {
   type TopbarNotificationItem,
 } from "@/components/ui";
 import { usersApi } from "@/lib/api-client";
+import { CONSULTANCY_ENABLED } from "@/lib/features";
 
 const BASE_SUPER_ADMIN_NAV: SidebarNavItem[] = [
   { label: "Overview", href: "/super-admin", icon: LayoutDashboard },
@@ -49,12 +50,14 @@ export function SuperAdminShell({ children }: { children: React.ReactNode }) {
       try {
         const [adminsRes, consultanciesRes] = await Promise.all([
           usersApi.list({ role: "COLLEGE_ADMIN", isActive: false, limit: 5 }),
-          usersApi.listConsultancies({ isActive: false, limit: 5 }),
+          CONSULTANCY_ENABLED
+            ? usersApi.listConsultancies({ isActive: false, limit: 5 })
+            : Promise.resolve(null),
         ]);
         if (!active) return;
 
         setPendingAdminCount(adminsRes.pagination.total);
-        setPendingConsultancyCount(consultanciesRes.pagination.total);
+        setPendingConsultancyCount(consultanciesRes?.pagination.total ?? 0);
 
         const adminItems: TopbarNotificationItem[] = adminsRes.data.map((admin) => ({
           id: `admin-${admin.id}`,
@@ -66,15 +69,15 @@ export function SuperAdminShell({ children }: { children: React.ReactNode }) {
           badge: "College Admin",
         }));
 
-        const consultancyItems: TopbarNotificationItem[] = consultanciesRes.data.map(
-          (c) => ({
-            id: `consultancy-${c.id}`,
-            title: c.name,
-            subtitle: `${c.email} • ${c.city}, ${c.state}`,
-            href: "/super-admin/consultancies",
-            badge: "Consultancy",
-          })
-        );
+        const consultancyItems: TopbarNotificationItem[] = consultanciesRes
+          ? consultanciesRes.data.map((c) => ({
+              id: `consultancy-${c.id}`,
+              title: c.name,
+              subtitle: `${c.email} • ${c.city}, ${c.state}`,
+              href: "/super-admin/consultancies",
+              badge: "Consultancy",
+            }))
+          : [];
 
         setNotifications([...adminItems, ...consultancyItems]);
       } catch {
@@ -96,7 +99,9 @@ export function SuperAdminShell({ children }: { children: React.ReactNode }) {
 
   const navItems = useMemo<SidebarNavItem[]>(
     () =>
-      BASE_SUPER_ADMIN_NAV.map((item) => {
+      BASE_SUPER_ADMIN_NAV.filter(
+        (item) => CONSULTANCY_ENABLED || item.href !== "/super-admin/consultancies"
+      ).map((item) => {
         if (item.href === "/super-admin/college-admins" && pendingAdminCount > 0) {
           return { ...item, badge: pendingAdminCount };
         }

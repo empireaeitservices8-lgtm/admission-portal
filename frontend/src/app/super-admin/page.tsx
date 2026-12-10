@@ -20,6 +20,7 @@ import {
   useToast,
 } from "@/components/ui";
 import { ApiClientError, collegesApi, usersApi } from "@/lib/api-client";
+import { CONSULTANCY_ENABLED } from "@/lib/features";
 import { INITIAL_APPLICATIONS, INITIAL_PAYMENTS } from "@/lib/mock-admin-data";
 import type { AuthUser } from "@/types/auth";
 
@@ -73,15 +74,17 @@ export default function SuperAdminOverviewPage() {
         collegesApi.list({ isActive: true, limit: 1 }),
         collegesApi.list({ limit: 1 }),
         usersApi.list({ role: "COLLEGE_ADMIN", isActive: false, limit: 10 }),
-        usersApi.listConsultancies({ isActive: false, limit: 10 }),
+        CONSULTANCY_ENABLED
+          ? usersApi.listConsultancies({ isActive: false, limit: 10 })
+          : Promise.resolve(null),
         usersApi.list({ limit: 1 }),
       ]);
       setActiveColleges(activeColRes.pagination.total);
       setTotalColleges(allColRes.pagination.total);
       setPendingAdminCount(pendingAdminsRes.pagination.total);
       setPendingAdmins(pendingAdminsRes.data);
-      setPendingConsultancyCount(consultanciesRes.pagination.total);
-      setPendingConsultancies(consultanciesRes.data);
+      setPendingConsultancyCount(consultanciesRes?.pagination.total ?? 0);
+      setPendingConsultancies(consultanciesRes?.data ?? []);
       setTotalUsers(usersRes.pagination.total);
     } catch {
       // Keep defaults if offline
@@ -168,7 +171,11 @@ export default function SuperAdminOverviewPage() {
     <SuperAdminShell>
       <PageHeader
         title="Super Admin Overview"
-        description="Monitor colleges, consultancies, seat inventory, and platform-wide admissions."
+        description={
+          CONSULTANCY_ENABLED
+            ? "Monitor colleges, consultancies, seat inventory, and platform-wide admissions."
+            : "Monitor colleges, seat inventory, and platform-wide admissions."
+        }
         breadcrumbs={[{ label: "Super Admin" }, { label: "Overview" }]}
         actions={
           <div className="flex flex-wrap items-center gap-2">
@@ -178,12 +185,14 @@ export default function SuperAdminOverviewPage() {
             >
               College Admins ({pendingAdminCount} pending)
             </Link>
-            <Link
-              href="/super-admin/consultancies"
-              className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700"
-            >
-              Consultancies ({pendingConsultancyCount} pending)
-            </Link>
+            {CONSULTANCY_ENABLED && (
+              <Link
+                href="/super-admin/consultancies"
+                className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700"
+              >
+                Consultancies ({pendingConsultancyCount} pending)
+              </Link>
+            )}
           </div>
         }
       />
@@ -206,7 +215,11 @@ export default function SuperAdminOverviewPage() {
         <StatCard
           label="Pending Approvals"
           value={totalPendingNotifications}
-          subtitle={`${pendingAdminCount} college admins • ${pendingConsultancyCount} consultancies`}
+          subtitle={
+            CONSULTANCY_ENABLED
+              ? `${pendingAdminCount} college admins • ${pendingConsultancyCount} consultancies`
+              : `${pendingAdminCount} pending college admins`
+          }
           icon={Briefcase}
           accent="amber"
         />
@@ -236,7 +249,9 @@ export default function SuperAdminOverviewPage() {
                 </span>
               </div>
               <p className="text-xs text-slate-500">
-                New college portal and consultancy registrations awaiting Super Admin review.
+                {CONSULTANCY_ENABLED
+                  ? "New college portal and consultancy registrations awaiting Super Admin review."
+                  : "New college portal registrations awaiting Super Admin review."}
               </p>
             </div>
           </div>
@@ -248,12 +263,14 @@ export default function SuperAdminOverviewPage() {
             >
               Manage College Admins &rarr;
             </Link>
-            <Link
-              href="/super-admin/consultancies"
-              className="text-blue-600 hover:underline"
-            >
-              Manage Consultancies &rarr;
-            </Link>
+            {CONSULTANCY_ENABLED && (
+              <Link
+                href="/super-admin/consultancies"
+                className="text-blue-600 hover:underline"
+              >
+                Manage Consultancies &rarr;
+              </Link>
+            )}
           </div>
         </div>
 

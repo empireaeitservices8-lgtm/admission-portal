@@ -13,6 +13,7 @@ import {
   useToast,
 } from "@/components/ui";
 import { ApiClientError, auditLogsApi, type AuditLogEntry } from "@/lib/api-client";
+import { CONSULTANCY_ENABLED } from "@/lib/features";
 
 function inferActionVariant(action: string): "success" | "danger" | "warning" | "info" {
   const upper = action.toUpperCase();
@@ -276,7 +277,9 @@ export default function SuperAdminAuditLogsPage() {
             options={[
               { label: "User", value: "User" },
               { label: "College", value: "College" },
-              { label: "Consultancy", value: "Consultancy" },
+              ...(CONSULTANCY_ENABLED
+                ? [{ label: "Consultancy", value: "Consultancy" }]
+                : []),
             ]}
           />
         </div>
