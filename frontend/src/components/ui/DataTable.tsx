@@ -37,13 +37,13 @@ export function DataTable<T>({
   }
 
   return (
-    <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs">
-      <div className="overflow-x-auto">
+    <div className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-xs">
+      <div className="max-h-[68vh] overflow-auto">
         <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
-          <thead className="bg-slate-50 text-xs font-semibold uppercase tracking-wider text-slate-500">
+          <thead className="sticky top-0 z-10 bg-slate-50/95 text-xs font-semibold uppercase tracking-wider text-slate-500 shadow-[inset_0_-1px_0_0_#e2e8f0] backdrop-blur-xs">
             <tr>
               {columns.map((col) => (
-                <th key={col.key} className={`px-4 py-3 ${col.className ?? ""}`}>
+                <th key={col.key} className={`px-4 py-3.5 ${col.className ?? ""}`}>
                   {col.header}
                 </th>
               ))}
@@ -56,8 +56,8 @@ export function DataTable<T>({
                 onClick={onRowClick ? () => onRowClick(row) : undefined}
                 className={
                   onRowClick
-                    ? "cursor-pointer transition-colors hover:bg-slate-50"
-                    : "transition-colors hover:bg-slate-50/60"
+                    ? "cursor-pointer transition-colors hover:bg-blue-50/40"
+                    : "transition-colors hover:bg-slate-50/80"
                 }
               >
                 {columns.map((col) => (

@@ -1,6 +1,7 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useMemo, useState } from "react";
+import { usePathname } from "next/navigation";
 import {
   Activity,
   BarChart3,
@@ -14,9 +15,14 @@ import {
   Settings,
   UserCog,
 } from "lucide-react";
-import { DashboardShell, type SidebarNavItem } from "@/components/ui";
+import {
+  DashboardShell,
+  type SidebarNavItem,
+  type TopbarNotificationItem,
+} from "@/components/ui";
+import { usersApi } from "@/lib/api-client";
 
-const SUPER_ADMIN_NAV: SidebarNavItem[] = [
+const BASE_SUPER_ADMIN_NAV: SidebarNavItem[] = [
   { label: "Overview", href: "/super-admin", icon: LayoutDashboard },
   { label: "Colleges", href: "/super-admin/colleges", icon: Building2 },
   { label: "College Admins", href: "/super-admin/college-admins", icon: UserCog },
@@ -31,14 +37,87 @@ const SUPER_ADMIN_NAV: SidebarNavItem[] = [
 ];
 
 export function SuperAdminShell({ children }: { children: React.ReactNode }) {
+  const pathname = usePathname();
+  const [pendingAdminCount, setPendingAdminCount] = useState(0);
+  const [pendingConsultancyCount, setPendingConsultancyCount] = useState(0);
+  const [notifications, setNotifications] = useState<TopbarNotificationItem[]>([]);
+
+  useEffect(() => {
+    let active = true;
+
+    async function loadNotifications() {
+      try {
+        const [adminsRes, consultanciesRes] = await Promise.all([
+          usersApi.list({ role: "COLLEGE_ADMIN", isActive: false, limit: 5 }),
+          usersApi.listConsultancies({ isActive: false, limit: 5 }),
+        ]);
+        if (!active) return;
+
+        setPendingAdminCount(adminsRes.pagination.total);
+        setPendingConsultancyCount(consultanciesRes.pagination.total);
+
+        const adminItems: TopbarNotificationItem[] = adminsRes.data.map((admin) => ({
+          id: `admin-${admin.id}`,
+          title: admin.fullName,
+          subtitle: admin.managedColleges?.[0]
+            ? `${admin.managedColleges[0].name} • ${admin.email}`
+            : admin.email,
+          href: "/super-admin/college-admins",
+          badge: "College Admin",
+        }));
+
+        const consultancyItems: TopbarNotificationItem[] = consultanciesRes.data.map(
+          (c) => ({
+            id: `consultancy-${c.id}`,
+            title: c.name,
+            subtitle: `${c.email} • ${c.city}, ${c.state}`,
+            href: "/super-admin/consultancies",
+            badge: "Consultancy",
+          })
+        );
+
+        setNotifications([...adminItems, ...consultancyItems]);
+      } catch {
+        // Keep shell functional if offline
+      }
+    }
+
+    void loadNotifications();
+    const handleRefresh = () => {
+      void loadNotifications();
+    };
+    window.addEventListener("superadmin:notifications-updated", handleRefresh);
+
+    return () => {
+      active = false;
+      window.removeEventListener("superadmin:notifications-updated", handleRefresh);
+    };
+  }, [pathname]);
+
+  const navItems = useMemo<SidebarNavItem[]>(
+    () =>
+      BASE_SUPER_ADMIN_NAV.map((item) => {
+        if (item.href === "/super-admin/college-admins" && pendingAdminCount > 0) {
+          return { ...item, badge: pendingAdminCount };
+        }
+        if (item.href === "/super-admin/consultancies" && pendingConsultancyCount > 0) {
+          return { ...item, badge: pendingConsultancyCount };
+        }
+        return item;
+      }),
+    [pendingAdminCount, pendingConsultancyCount]
+  );
+
   return (
     <DashboardShell
       allowedRoles={["SUPER_ADMIN"]}
       portalTitle="SeatBlock"
       portalSubtitle="Super Admin"
-      navItems={SUPER_ADMIN_NAV}
+      navItems={navItems}
       contextLabel="Platform Governance"
       loginPath="/super-admin/login"
+      notifications={notifications}
+      notificationCount={pendingAdminCount + pendingConsultancyCount}
     >
       {children}
     </DashboardShell>

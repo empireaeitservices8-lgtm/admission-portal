@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import { Plus, X } from "lucide-react";
+import { Ban, CheckCircle2, Plus, X, XCircle } from "lucide-react";
 import { SuperAdminShell } from "@/components/dashboards/SuperAdminShell";
 import {
   ConfirmDialog,
@@ -40,7 +40,10 @@ export default function SuperAdminCollegeAdminsPage() {
     collegeId: "",
   });
 
-  const [confirmTarget, setConfirmTarget] = useState<AuthUser | null>(null);
+  const [confirmAction, setConfirmAction] = useState<{
+    admin: AuthUser;
+    mode: "approve" | "reject" | "deactivate";
+  } | null>(null);
   const [toggling, setToggling] = useState(false);
 
   const fetchAdmins = useCallback(async () => {
@@ -117,18 +120,53 @@ export default function SuperAdminCollegeAdminsPage() {
     }
   }
 
-  async function handleToggleStatus() {
-    if (!confirmTarget) return;
+  async function handleConfirmAction() {
+    if (!confirmAction) return;
     setToggling(true);
+    const { admin, mode } = confirmAction;
+    const primaryCollege = admin.managedColleges?.[0];
+
     try {
-      await usersApi.updateStatus(confirmTarget.id, {
-        isActive: !confirmTarget.isActive,
-      });
-      showToast({
-        type: "success",
-        title: confirmTarget.isActive ? "Admin deactivated" : "Admin activated",
-      });
-      setConfirmTarget(null);
+      if (mode === "approve") {
+        if (primaryCollege && primaryCollege.isActive === false) {
+          await collegesApi.approve(primaryCollege.id, { approved: true });
+        } else {
+          await usersApi.updateStatus(admin.id, { isActive: true });
+        }
+        showToast({
+          type: "success",
+          title: "College Admin approved",
+          message: primaryCollege
+            ? `${admin.fullName} and ${primaryCollege.name} are now active.`
+            : `${admin.fullName} can now sign in.`,
+        });
+      } else if (mode === "reject") {
+        if (primaryCollege) {
+          await collegesApi.approve(primaryCollege.id, {
+            approved: false,
+            reason: "Rejected by Super Admin",
+          });
+        } else {
+          await usersApi.updateStatus(admin.id, {
+            isActive: false,
+            reason: "Rejected by Super Admin",
+          });
+        }
+        showToast({
+          type: "success",
+          title: "Registration rejected",
+          message: `${admin.fullName} remains blocked from signing in.`,
+        });
+      } else {
+        await usersApi.updateStatus(admin.id, { isActive: false });
+        showToast({
+          type: "success",
+          title: "College Admin deactivated",
+          message: `${admin.fullName} has been deactivated.`,
+        });
+      }
+      setConfirmAction(null);
+      window.dispatchEvent(new Event("superadmin:notifications-updated"));
       void fetchAdmins();
     } catch (err) {
       showToast({
@@ -180,8 +218,8 @@ export default function SuperAdminCollegeAdminsPage() {
             setStatusFilter(val);
           }}
           options={[
-            { label: "Active", value: "ACTIVE" },
-            { label: "Inactive", value: "INACTIVE" },
+            { label: "Approved / Active", value: "ACTIVE" },
+            { label: "Pending / Inactive", value: "INACTIVE" },
           ]}
         />
       </div>
@@ -206,16 +244,41 @@ export default function SuperAdminCollegeAdminsPage() {
             key: "college",
             header: "Assigned College",
             render: (row) =>
-              row.managedColleges && row.managedColleges.length > 0
-                ? row.managedColleges.map((c) => c.name).join(", ")
-                : "Unassigned",
+              row.managedColleges && row.managedColleges.length > 0 ? (
+                <div>
+                  <p className="font-medium text-slate-900">
+                    {row.managedColleges.map((c) => c.name).join(", ")}
+                  </p>
+                  <p className="text-xs text-slate-500">
+                    {row.managedColleges
+                      .map(
+                        (c) =>
+                          `${c.code}${c.isActive === false ? " • Pending Approval" : ""}`
+                      )
+                      .join(", ")}
+                  </p>
+                </div>
+              ) : (
+                <span className="text-slate-400">Unassigned</span>
+              ),
           },
           {
             key: "status",
             header: "Status",
-            render: (row) => (
-              <StatusBadge status={row.isActive ? "ACTIVE" : "INACTIVE"} />
-            ),
+            render: (row) => {
+              if (row.isActive) {
+                return <StatusBadge status="ACTIVE" label="Active" />;
+              }
+              const isPending =
+                !row.lastLoginAt ||
+                row.managedColleges?.some((c) => c.isActive === false);
+              return (
+                <StatusBadge
+                  status={isPending ? "PENDING" : "INACTIVE"}
+                  label={isPending ? "Pending Approval" : "Deactivated"}
+                />
+              );
+            },
           },
           {
             key: "createdAt",
@@ -225,17 +288,39 @@ export default function SuperAdminCollegeAdminsPage() {
           {
             key: "actions",
             header: "Actions",
-            render: (row) => (
-              <button
-                type="button"
-                onClick={() => setConfirmTarget(row)}
-                className={`text-xs font-medium hover:underline ${
-                  row.isActive ? "text-rose-600" : "text-emerald-600"
-                }`}
-              >
-                {row.isActive ? "Deactivate" : "Activate"}
-              </button>
-            ),
+            render: (row) =>
+              !row.isActive ? (
+                <div className="flex flex-nowrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    title="Approve College Admin"
+                    aria-label={`Approve ${row.fullName}`}
+                    onClick={() => setConfirmAction({ admin: row, mode: "approve" })}
+                    className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-700 transition-colors hover:bg-emerald-100"
+                  >
+                    <CheckCircle2 className="h-4 w-4" />
+                  </button>
+                  <button
+                    type="button"
+                    title="Reject Registration"
+                    aria-label={`Reject ${row.fullName}`}
+                    onClick={() => setConfirmAction({ admin: row, mode: "reject" })}
+                    className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-rose-200 bg-rose-50 text-rose-700 transition-colors hover:bg-rose-100"
+                  >
+                    <XCircle className="h-4 w-4" />
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  title="Deactivate College Admin"
+                  aria-label={`Deactivate ${row.fullName}`}
+                  onClick={() => setConfirmAction({ admin: row, mode: "deactivate" })}
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-amber-200 bg-amber-50 text-amber-700 transition-colors hover:bg-amber-100"
+                >
+                  <Ban className="h-4 w-4" />
+                </button>
+              ),
           },
         ]}
       />
@@ -324,16 +409,40 @@ export default function SuperAdminCollegeAdminsPage() {
       )}
 
       <ConfirmDialog
-        open={Boolean(confirmTarget)}
-        title={confirmTarget?.isActive ? "Deactivate College Admin" : "Activate College Admin"}
-        description={`Are you sure you want to ${
-          confirmTarget?.isActive ? "deactivate" : "activate"
-        } ${confirmTarget?.fullName ?? ""}?`}
-        confirmLabel={confirmTarget?.isActive ? "Deactivate" : "Activate"}
-        variant={confirmTarget?.isActive ? "danger" : "primary"}
+        open={Boolean(confirmAction)}
+        title={
+          confirmAction?.mode === "approve"
+            ? "Approve College Admin"
+            : confirmAction?.mode === "reject"
+              ? "Reject College Registration"
+              : "Deactivate College Admin"
+        }
+        description={
+          confirmAction?.mode === "approve"
+            ? `Approve ${confirmAction.admin.fullName}${
+                confirmAction.admin.managedColleges?.[0]
+                  ? ` and activate ${confirmAction.admin.managedColleges[0].name}`
+                  : ""
+              } so they can access the College Portal?`
+            : confirmAction?.mode === "reject"
+              ? `Reject ${confirmAction?.admin.fullName ?? ""}${
+                  confirmAction?.admin.managedColleges?.[0]
+                    ? ` (${confirmAction.admin.managedColleges[0].name})`
+                    : ""
+                }? They will remain blocked from signing in.`
+              : `Deactivate ${confirmAction?.admin.fullName ?? ""}? Their active sessions will be revoked immediately.`
+        }
+        confirmLabel={
+          confirmAction?.mode === "approve"
+            ? "Approve"
+            : confirmAction?.mode === "reject"
+              ? "Reject"
+              : "Deactivate"
+        }
+        variant={confirmAction?.mode === "approve" ? "primary" : "danger"}
         loading={toggling}
-        onConfirm={() => void handleToggleStatus()}
-        onCancel={() => setConfirmTarget(null)}
+        onConfirm={() => void handleConfirmAction()}
+        onCancel={() => setConfirmAction(null)}
       />
     </SuperAdminShell>
   );
