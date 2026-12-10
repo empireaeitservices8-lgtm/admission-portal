@@ -17,8 +17,14 @@ export interface AuthUser {
   createdAt: string;
   updatedAt: string;
   college?: { id: string; name: string; code: string } | null;
-  managedColleges?: Array<{ id: string; name: string; code: string }>;
+  managedColleges?: Array<{ id: string; name: string; code: string; isActive?: boolean }>;
   consultancy?: { id: string; name: string; code: string; isActive: boolean } | null;
+  consultancyStaff?: Array<{
+    id: string;
+    designation: string;
+    isActive: boolean;
+    consultancy: { id: string; name: string; code: string; isActive: boolean };
+  }>;
   designation?: string | null;
   studentId?: string | null;
 }

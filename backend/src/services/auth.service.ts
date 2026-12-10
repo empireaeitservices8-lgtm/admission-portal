@@ -406,13 +406,17 @@ export async function login(
 
   if (!user.isActive) {
     if (
-      user.role === UserRole.CONSULTANCY_ADMIN &&
+      (user.role === UserRole.CONSULTANCY_ADMIN || user.role === UserRole.CONSULTANCY_STAFF) &&
       user.consultancyStaff[0]?.consultancy.isActive === false
     ) {
       throw new AppError(
-        "Your consultancy account is pending Super Admin approval",
+        user.role === UserRole.CONSULTANCY_ADMIN && !user.lastLoginAt
+          ? "Your consultancy account is pending Super Admin approval"
+          : "Your consultancy has been suspended or is pending Super Admin approval",
         403,
-        "PENDING_APPROVAL"
+        user.role === UserRole.CONSULTANCY_ADMIN && !user.lastLoginAt
+          ? "PENDING_APPROVAL"
+          : "CONSULTANCY_INACTIVE"
       );
     }
     if (

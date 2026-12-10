@@ -1,5 +1,6 @@
 import { Prisma, UserRole } from "@prisma/client";
 import { prisma } from "../config/database";
+import { revokeAllUserRefreshTokens } from "./token.service";
 import type { AuthenticatedUser } from "../types/auth.types";
 import { AppError } from "../utils/appError";
 
@@ -746,7 +747,10 @@ export async function approveCollege(
     if (college.adminUserId) {
       await tx.user.update({
         where: { id: college.adminUserId },
-        data: { isActive: input.approved },
+        data: {
+          isActive: input.approved,
+          ...(input.approved ? { emailVerified: true } : {}),
+        },
       });
     }
 
@@ -762,6 +766,10 @@ export async function approveCollege(
 
     return college;
   });
+
+  if (!input.approved && updated.adminUserId) {
+    await revokeAllUserRefreshTokens(updated.adminUserId);
+  }
 
   return updated;
 }

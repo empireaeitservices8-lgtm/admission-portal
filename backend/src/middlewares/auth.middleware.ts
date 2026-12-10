@@ -33,7 +33,10 @@ export async function authenticate(
         managedColleges: { select: { id: true } },
         consultancyStaff: {
           where: { isActive: true },
-          select: { consultancyId: true },
+          select: {
+            consultancyId: true,
+            consultancy: { select: { isActive: true } },
+          },
           take: 1,
         },
         studentProfile: { select: { id: true } },
@@ -46,6 +49,18 @@ export async function authenticate(
 
     if (!user.isActive) {
       throw new AppError("Account is inactive or pending approval", 403, "ACCOUNT_INACTIVE");
+    }
+
+    if (
+      (user.role === UserRole.CONSULTANCY_ADMIN || user.role === UserRole.CONSULTANCY_STAFF) &&
+      user.consultancyStaff[0]?.consultancy &&
+      !user.consultancyStaff[0].consultancy.isActive
+    ) {
+      throw new AppError(
+        "Your consultancy is currently suspended or pending approval",
+        403,
+        "CONSULTANCY_INACTIVE"
+      );
     }
 
     req.user = {

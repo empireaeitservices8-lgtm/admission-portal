@@ -1,5 +1,5 @@
 export { AdminSidebar, type SidebarNavItem } from "./AdminSidebar";
-export { AdminTopbar } from "./AdminTopbar";
+export { AdminTopbar, type TopbarNotificationItem } from "./AdminTopbar";
 export { Breadcrumb, type BreadcrumbItem } from "./Breadcrumb";
 export { ConfirmDialog } from "./ConfirmDialog";
 export { DashboardShell } from "./DashboardShell";

@@ -17,7 +17,7 @@ const userSelect = {
   createdAt: true,
   updatedAt: true,
   managedColleges: {
-    select: { id: true, name: true, code: true },
+    select: { id: true, name: true, code: true, isActive: true },
   },
   consultancyStaff: {
     select: {
@@ -382,8 +382,12 @@ export async function approveOrRejectConsultancy(
     throw new AppError("Consultancy not found", 404, "CONSULTANCY_NOT_FOUND");
   }
 
+  const allMemberUserIds = consultancy.staff.map((s) => s.userId);
   const adminUserIds = consultancy.staff
     .filter((s) => s.user.role === UserRole.CONSULTANCY_ADMIN)
+    .map((s) => s.userId);
+  const restorableMemberUserIds = consultancy.staff
+    .filter((s) => s.isActive || s.user.role === UserRole.CONSULTANCY_ADMIN)
     .map((s) => s.userId);
 
   const updated = await prisma.$transaction(async (tx) => {
@@ -392,13 +396,23 @@ export async function approveOrRejectConsultancy(
       data: { isActive: input.approved },
     });
 
-    if (adminUserIds.length > 0) {
+    if (input.approved) {
+      if (restorableMemberUserIds.length > 0) {
+        await tx.user.updateMany({
+          where: { id: { in: restorableMemberUserIds } },
+          data: { isActive: true },
+        });
+      }
+      if (adminUserIds.length > 0) {
+        await tx.user.updateMany({
+          where: { id: { in: adminUserIds } },
+          data: { emailVerified: true },
+        });
+      }
+    } else if (allMemberUserIds.length > 0) {
       await tx.user.updateMany({
-        where: { id: { in: adminUserIds } },
-        data: {
-          isActive: input.approved,
-          ...(input.approved ? { emailVerified: true } : {}),
-        },
+        where: { id: { in: allMemberUserIds } },
+        data: { isActive: false },
       });
     }
 
@@ -408,15 +422,20 @@ export async function approveOrRejectConsultancy(
         action: input.approved ? "CONSULTANCY_APPROVED" : "CONSULTANCY_REJECTED",
         entityType: "Consultancy",
         entityId: consultancyId,
-        metadata: input.reason ? { reason: input.reason } : undefined,
+        metadata: {
+          ...(input.reason ? { reason: input.reason } : {}),
+          affectedUsersCount: input.approved
+            ? restorableMemberUserIds.length
+            : allMemberUserIds.length,
+        },
       },
     });
 
     return nextConsultancy;
   });
 
-  if (!input.approved) {
-    await Promise.all(adminUserIds.map((uid) => revokeAllUserRefreshTokens(uid)));
+  if (!input.approved && allMemberUserIds.length > 0) {
+    await Promise.all(allMemberUserIds.map((uid) => revokeAllUserRefreshTokens(uid)));
   }
 
   return updated;
