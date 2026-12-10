@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import { Plus, X } from "lucide-react";
+import { Eye, EyeOff, Plus, X } from "lucide-react";
 import { ConsultancyShell } from "@/components/dashboards/ConsultancyShell";
 import {
   ConfirmDialog,
@@ -27,6 +27,8 @@ export default function ConsultancyStaffPage() {
 
   const [inviteOpen, setInviteOpen] = useState(false);
   const [inviting, setInviting] = useState(false);
+  const [formError, setFormError] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [form, setForm] = useState({
     fullName: "",
     email: "",
@@ -65,21 +67,29 @@ export default function ConsultancyStaffPage() {
     void fetchStaff();
   }, [fetchStaff]);
 
+  function generateTempPassword() {
+    const suffix = Math.floor(1000 + Math.random() * 9000);
+    setForm((prev) => ({ ...prev, password: `Staff@${suffix}` }));
+    setShowPassword(true);
+    setFormError("");
+  }
+
   async function handleInvite(e: React.FormEvent) {
     e.preventDefault();
+    setFormError("");
     setInviting(true);
     try {
       await usersApi.createConsultancyStaff({
-        fullName: form.fullName,
-        email: form.email,
-        phone: form.phone || undefined,
-        designation: form.designation,
+        fullName: form.fullName.trim(),
+        email: form.email.trim(),
+        phone: form.phone.trim() || undefined,
+        designation: form.designation.trim(),
         password: form.password,
       });
       showToast({
         type: "success",
-        title: "Staff invited",
-        message: `${form.fullName} added to your consultancy.`,
+        title: "Staff account created",
+        message: `${form.fullName} can now sign in at /staff/login.`,
       });
       setInviteOpen(false);
       setForm({
@@ -91,11 +101,20 @@ export default function ConsultancyStaffPage() {
       });
       void fetchStaff();
     } catch (err) {
-      showToast({
-        type: "error",
-        title: "Invite failed",
-        message: err instanceof ApiClientError ? err.message : "Could not invite staff",
-      });
+      if (err instanceof ApiClientError) {
+        const detailText = err.details
+          ?.map((d) => `${d.path.replace(/^body\./, "")}: ${d.message}`)
+          .join(" • ");
+        const fullMessage = detailText ? `${err.message} — ${detailText}` : err.message;
+        setFormError(fullMessage);
+        showToast({
+          type: "error",
+          title: "Could not create staff",
+          message: fullMessage,
+        });
+      } else {
+        setFormError("Could not create staff");
+      }
     } finally {
       setInviting(false);
     }
@@ -129,7 +148,7 @@ export default function ConsultancyStaffPage() {
     <ConsultancyShell>
       <PageHeader
         title="Staff Management"
-        description="Invite counselors and activate or deactivate staff within your consultancy."
+        description="Create staff accounts and activate or deactivate counselors within your consultancy."
         breadcrumbs={[
           { label: "Consultancy", href: "/consultancy" },
           { label: "Staff Management" },
@@ -137,11 +156,14 @@ export default function ConsultancyStaffPage() {
         actions={
           <button
             type="button"
-            onClick={() => setInviteOpen(true)}
+            onClick={() => {
+              setFormError("");
+              setInviteOpen(true);
+            }}
             className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700"
           >
             <Plus className="h-4 w-4" />
-            Add / Invite Staff
+            Create Staff
           </button>
         }
       />
@@ -208,7 +230,7 @@ export default function ConsultancyStaffPage() {
           <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl">
             <div className="mb-4 flex items-center justify-between">
               <h3 className="text-lg font-semibold text-slate-900">
-                Add / Invite Consultancy Staff
+                Create Consultancy Staff
               </h3>
               <button
                 type="button"
@@ -218,6 +240,11 @@ export default function ConsultancyStaffPage() {
                 <X className="h-4 w-4" />
               </button>
             </div>
+            {formError && (
+              <div className="mb-4 rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-700">
+                {formError}
+              </div>
+            )}
             <form onSubmit={handleInvite} className="space-y-4">
               <FormInput
                 label="Full Name"
@@ -243,14 +270,48 @@ export default function ConsultancyStaffPage() {
                 onChange={(e) => setForm({ ...form, designation: e.target.value })}
                 required
               />
-              <FormInput
-                label="Initial Password"
-                type="password"
-                hint="Min 8 chars with uppercase, lowercase, and number"
-                value={form.password}
-                onChange={(e) => setForm({ ...form, password: e.target.value })}
-                required
-              />
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <label
+                    htmlFor="staff-password"
+                    className="block text-sm font-medium text-slate-700"
+                  >
+                    Password <span className="text-rose-500">*</span>
+                  </label>
+                  <button
+                    type="button"
+                    onClick={generateTempPassword}
+                    className="text-xs font-medium text-blue-600 hover:underline"
+                  >
+                    Generate valid password
+                  </button>
+                </div>
+                <div className="relative">
+                  <input
+                    id="staff-password"
+                    type={showPassword ? "text" : "password"}
+                    value={form.password}
+                    onChange={(e) => setForm({ ...form, password: e.target.value })}
+                    required
+                    className="w-full rounded-lg border border-slate-200 bg-white py-2 pl-3 pr-10 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((prev) => !prev)}
+                    aria-label={showPassword ? "Hide password" : "Show password"}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                  >
+                    {showPassword ? (
+                      <EyeOff className="h-4 w-4" />
+                    ) : (
+                      <Eye className="h-4 w-4" />
+                    )}
+                  </button>
+                </div>
+                <p className="text-xs text-slate-500">
+                  Min 8 chars with uppercase, lowercase, and number (e.g. Staff@1234)
+                </p>
+              </div>
               <div className="flex justify-end gap-2 pt-2">
                 <button
                   type="button"
@@ -264,7 +325,7 @@ export default function ConsultancyStaffPage() {
                   disabled={inviting}
                   className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-60"
                 >
-                  {inviting ? "Creating..." : "Invite Staff"}
+                  {inviting ? "Creating..." : "Create Staff"}
                 </button>
               </div>
             </form>

@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import { Building2, Download, Plus, Trash2, Upload, X } from "lucide-react";
+import { Building2, Download, Plus, Search, Trash2, Upload, X } from "lucide-react";
 import { SuperAdminShell } from "@/components/dashboards/SuperAdminShell";
 import {
   ConfirmDialog,
@@ -171,6 +171,7 @@ export default function SuperAdminCollegesPage() {
   const [selectedCollege, setSelectedCollege] = useState<CollegeDetailsItem | null>(null);
   const [detailsLoading, setDetailsLoading] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
+  const [editDetailsLoading, setEditDetailsLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [editingCollege, setEditingCollege] = useState<CollegeItem | null>(null);
 
@@ -187,9 +188,15 @@ export default function SuperAdminCollegesPage() {
   });
   const [adminOptions, setAdminOptions] = useState<AuthUser[]>([]);
   const [adminSearchLoading, setAdminSearchLoading] = useState(false);
-  const [deptRows, setDeptRows] = useState<Array<{ name: string; code: string }>>([]);
+  const [nameSuggestions, setNameSuggestions] = useState<CollegeItem[]>([]);
+  const [showNameSuggestions, setShowNameSuggestions] = useState(false);
+  const [searchingNames, setSearchingNames] = useState(false);
+  const [deptRows, setDeptRows] = useState<
+    Array<{ id?: string; name: string; code: string }>
+  >([]);
   const [courseRows, setCourseRows] = useState<
     Array<{
+      id?: string;
       name: string;
       code: string;
       degreeType: string;
@@ -197,6 +204,7 @@ export default function SuperAdminCollegesPage() {
       intakeCapacity: string;
       tuitionFee: string;
       bookingFee: string;
+      isActive: boolean;
     }>
   >([]);
 
@@ -249,6 +257,22 @@ export default function SuperAdminCollegesPage() {
     }
   }, []);
 
+  const searchUploadedColleges = useCallback(async (q: string) => {
+    setSearchingNames(true);
+    try {
+      const res = await collegesApi.list({
+        ...(q.trim() ? { search: q.trim() } : {}),
+        limit: 12,
+      });
+      setNameSuggestions(res.data);
+      setShowNameSuggestions(true);
+    } catch {
+      // Ignore transient search errors
+    } finally {
+      setSearchingNames(false);
+    }
+  }, []);
+
   useEffect(() => {
     void fetchColleges();
   }, [fetchColleges]);
@@ -286,6 +310,8 @@ export default function SuperAdminCollegesPage() {
 
   function openAddModal() {
     setEditingCollege(null);
+    setNameSuggestions([]);
+    setShowNameSuggestions(false);
     setForm({
       name: "",
       code: "",
@@ -307,13 +333,16 @@ export default function SuperAdminCollegesPage() {
         intakeCapacity: "60",
         tuitionFee: "50000",
         bookingFee: "10000",
+        isActive: true,
       },
     ]);
+    setEditDetailsLoading(false);
     setModalOpen(true);
   }
 
-  function openEditModal(college: CollegeItem) {
+  async function openEditModal(college: CollegeItem) {
     setEditingCollege(college);
+    setShowNameSuggestions(false);
     setForm({
       name: college.name,
       code: college.code,
@@ -327,7 +356,52 @@ export default function SuperAdminCollegesPage() {
     });
     setDeptRows([]);
     setCourseRows([]);
+    setEditDetailsLoading(true);
     setModalOpen(true);
+
+    try {
+      const res = await collegesApi.getById(college.id);
+      const details = res.data;
+      setForm({
+        name: details.name,
+        code: details.code,
+        city: details.city,
+        state: details.state,
+        country: details.country || "India",
+        accreditation: details.accreditation ?? "",
+        website: details.website ?? "",
+        isActive: details.isActive,
+        adminUserId: details.adminUser?.id ?? "",
+      });
+      setDeptRows(
+        details.departments.map((d) => ({
+          id: d.id,
+          name: d.name,
+          code: d.code,
+        }))
+      );
+      setCourseRows(
+        details.courses.map((c) => ({
+          id: c.id,
+          name: c.name,
+          code: c.code,
+          degreeType: c.degreeType,
+          durationYears: String(c.durationYears),
+          intakeCapacity: String(c.intakeCapacity),
+          tuitionFee: String(c.tuitionFee),
+          bookingFee: String(c.bookingFee),
+          isActive: c.isActive,
+        }))
+      );
+    } catch (err) {
+      showToast({
+        type: "error",
+        title: "Failed to load college courses",
+        message: err instanceof ApiClientError ? err.message : "Network error",
+      });
+    } finally {
+      setEditDetailsLoading(false);
+    }
   }
 
   async function handleSave(e: React.FormEvent) {
@@ -335,10 +409,15 @@ export default function SuperAdminCollegesPage() {
     setSaving(true);
     const validDepts = deptRows
       .filter((d) => d.name.trim() && d.code.trim())
-      .map((d) => ({ name: d.name.trim(), code: d.code.trim() }));
+      .map((d) => ({
+        ...(d.id ? { id: d.id } : {}),
+        name: d.name.trim(),
+        code: d.code.trim(),
+      }));
     const validCourses = courseRows
       .filter((c) => c.name.trim())
       .map((c) => ({
+        ...(c.id ? { id: c.id } : {}),
         name: c.name.trim(),
         ...(c.code.trim() ? { code: c.code.trim() } : {}),
         degreeType: c.degreeType,
@@ -346,6 +425,7 @@ export default function SuperAdminCollegesPage() {
         intakeCapacity: Number(c.intakeCapacity) || 60,
         tuitionFee: Number(c.tuitionFee) || 50000,
         bookingFee: Number(c.bookingFee) || 10000,
+        isActive: c.isActive,
       }));
 
     try {
@@ -628,7 +708,7 @@ export default function SuperAdminCollegesPage() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => openEditModal(row)}
+                  onClick={() => void openEditModal(row)}
                   className="text-xs font-medium text-slate-700 hover:underline"
                 >
                   Edit
@@ -882,13 +962,104 @@ export default function SuperAdminCollegesPage() {
                   Institution Information
                 </h4>
                 <div className="grid gap-4 sm:grid-cols-2">
-                  <div className="sm:col-span-2">
-                    <FormInput
-                      label="College Name"
-                      value={form.name}
-                      onChange={(e) => setForm({ ...form, name: e.target.value })}
-                      required
-                    />
+                  <div className="relative sm:col-span-2">
+                    <label
+                      htmlFor="college-name-input"
+                      className="mb-1.5 block text-sm font-medium text-slate-700"
+                    >
+                      College Name <span className="text-rose-500">*</span>
+                    </label>
+                    <div className="relative">
+                      <input
+                        id="college-name-input"
+                        type="text"
+                        autoComplete="off"
+                        value={form.name}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setForm({ ...form, name: val });
+                          if (!editingCollege) {
+                            if (val.trim().length >= 2) {
+                              void searchUploadedColleges(val);
+                            } else {
+                              setShowNameSuggestions(false);
+                            }
+                          }
+                        }}
+                        placeholder="Type college name or click search icon to pick from uploaded colleges..."
+                        required
+                        className="w-full rounded-lg border border-slate-200 bg-white py-2 pl-3 pr-10 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (showNameSuggestions) {
+                            setShowNameSuggestions(false);
+                          } else {
+                            void searchUploadedColleges(form.name);
+                          }
+                        }}
+                        title="Search uploaded colleges"
+                        aria-label="Search uploaded colleges"
+                        className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md p-1.5 text-slate-500 hover:bg-slate-100 hover:text-blue-600"
+                      >
+                        <Search className="h-4 w-4" />
+                      </button>
+                    </div>
+
+                    {showNameSuggestions && (
+                      <div className="absolute z-50 mt-1 w-full rounded-xl border border-slate-200 bg-white shadow-lg">
+                        <div className="flex items-center justify-between border-b border-slate-100 px-3 py-2 text-xs text-slate-500">
+                          <span>
+                            {searchingNames
+                              ? "Searching uploaded colleges..."
+                              : `Uploaded colleges (${nameSuggestions.length})`}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setShowNameSuggestions(false)}
+                            className="text-slate-400 hover:text-slate-600"
+                          >
+                            Close
+                          </button>
+                        </div>
+                        <div className="max-h-52 overflow-y-auto py-1">
+                          {!searchingNames && nameSuggestions.length === 0 ? (
+                            <p className="px-3 py-2.5 text-xs text-slate-500">
+                              No matching uploaded colleges found. Continue typing to add as new.
+                            </p>
+                          ) : (
+                            nameSuggestions.map((item) => (
+                              <button
+                                key={item.id}
+                                type="button"
+                                onClick={() => {
+                                  void openEditModal(item);
+                                  showToast({
+                                    type: "info",
+                                    title: "Loaded existing college",
+                                    message: `Loaded ${item.name} with its courses and departments`,
+                                  });
+                                }}
+                                className="flex w-full items-center justify-between px-3 py-2 text-left text-sm hover:bg-blue-50"
+                              >
+                                <div className="min-w-0">
+                                  <p className="truncate font-medium text-slate-900">
+                                    {item.name}
+                                  </p>
+                                  <p className="truncate text-xs text-slate-500">
+                                    {item.code} &bull; {item.city}, {item.state}
+                                  </p>
+                                </div>
+                                <span className="ml-2 shrink-0 text-xs font-medium text-blue-600">
+                                  Select
+                                </span>
+                              </button>
+                            ))
+                          )}
+                        </div>
+                      </div>
+                    )}
                   </div>
                   <FormInput
                     label="College Code"
@@ -962,13 +1133,18 @@ export default function SuperAdminCollegesPage() {
 
               {/* Departments */}
               <div className="space-y-3 border-t border-slate-200 pt-5">
+                {editDetailsLoading && (
+                  <p className="rounded-lg bg-blue-50 px-3 py-2 text-xs text-blue-700">
+                    Loading existing departments and courses...
+                  </p>
+                )}
                 <div className="flex items-center justify-between">
                   <div>
                     <h4 className="text-sm font-semibold text-slate-900">
-                      {editingCollege ? "Add More Departments (Optional)" : "Departments (Optional)"}
+                      Departments ({deptRows.length})
                     </h4>
                     <p className="text-xs text-slate-500">
-                      Add academic departments under this college.
+                      Manage academic departments under this college.
                     </p>
                   </div>
                   <button
@@ -1036,10 +1212,10 @@ export default function SuperAdminCollegesPage() {
                 <div className="flex items-center justify-between">
                   <div>
                     <h4 className="text-sm font-semibold text-slate-900">
-                      {editingCollege ? "Add More Courses (Optional)" : "Courses Offered"}
+                      Courses Offered ({courseRows.length})
                     </h4>
                     <p className="text-xs text-slate-500">
-                      Add courses with degree, duration, intake, tuition fee, and booking fee.
+                      Edit existing courses or add new courses with degree, duration, intake, tuition fee, and booking fee.
                     </p>
                   </div>
                   <button
@@ -1055,6 +1231,7 @@ export default function SuperAdminCollegesPage() {
                           intakeCapacity: "60",
                           tuitionFee: "50000",
                           bookingFee: "10000",
+                          isActive: true,
                         },
                       ])
                     }
@@ -1166,16 +1343,33 @@ export default function SuperAdminCollegesPage() {
                       />
                     </div>
 
-                    <div className="flex justify-end">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setCourseRows((prev) => prev.filter((_, i) => i !== idx))
-                        }
-                        className="text-xs font-medium text-rose-600 hover:underline"
-                      >
-                        Remove Course
-                      </button>
+                    <div className="flex items-center justify-between">
+                      <label className="inline-flex items-center gap-2 text-xs text-slate-700">
+                        <input
+                          type="checkbox"
+                          checked={course.isActive}
+                          onChange={(e) =>
+                            setCourseRows((prev) =>
+                              prev.map((r, i) =>
+                                i === idx ? { ...r, isActive: e.target.checked } : r
+                              )
+                            )
+                          }
+                          className="h-3.5 w-3.5 rounded border-slate-300 text-blue-600"
+                        />
+                        <span>Active course</span>
+                      </label>
+                      {!course.id && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setCourseRows((prev) => prev.filter((_, i) => i !== idx))
+                          }
+                          className="text-xs font-medium text-rose-600 hover:underline"
+                        >
+                          Remove Course
+                        </button>
+                      )}
                     </div>
                   </div>
                 ))}

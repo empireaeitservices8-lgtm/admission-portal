@@ -356,6 +356,7 @@ export interface CollegeInput {
 }
 
 export interface CollegeCoursePayload {
+  id?: string;
   name: string;
   code?: string;
   degreeType: string;
@@ -363,6 +364,7 @@ export interface CollegeCoursePayload {
   intakeCapacity: number;
   tuitionFee: number;
   bookingFee: number;
+  isActive?: boolean;
 }
 
 export interface CollegeCreatePayload {
@@ -375,7 +377,7 @@ export interface CollegeCreatePayload {
   website?: string;
   isActive?: boolean;
   adminUserId?: string | null;
-  departments?: Array<{ name: string; code: string }>;
+  departments?: Array<{ id?: string; name: string; code: string }>;
   courses?: CollegeCoursePayload[];
 }
 

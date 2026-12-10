@@ -13,11 +13,13 @@ export const listCollegesQuerySchema = z.object({
 });
 
 export const collegeDepartmentInputSchema = z.object({
+  id: z.string().min(1).optional(),
   name: z.string().trim().min(2).max(150),
   code: z.string().trim().min(2).max(50),
 });
 
 export const collegeCourseInputSchema = z.object({
+  id: z.string().min(1).optional(),
   name: z.string().trim().min(2).max(200),
   code: z.string().trim().min(2).max(50).optional(),
   degreeType: z.string().trim().min(2).max(50).default("Undergraduate"),
@@ -25,6 +27,7 @@ export const collegeCourseInputSchema = z.object({
   intakeCapacity: z.coerce.number().int().min(1).max(2000).default(60),
   tuitionFee: z.coerce.number().min(0).default(50000),
   bookingFee: z.coerce.number().min(0).default(10000),
+  isActive: z.boolean().optional(),
 });
 
 export const collegeCourseImportSchema = z.object({
