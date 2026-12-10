@@ -72,9 +72,24 @@ export async function listDepartments(
   return { items, total };
 }
 
+function generateDepartmentCode(name: string): string {
+  const words = name
+    .replace(/[^a-zA-Z0-9\s]/g, "")
+    .split(/\s+/)
+    .filter(Boolean);
+  if (words.length === 1) {
+    return words[0]!.slice(0, 10).toUpperCase() || "DEPT";
+  }
+  const initials = words
+    .slice(0, 6)
+    .map((w) => w[0]?.toUpperCase() ?? "")
+    .join("");
+  return (initials || "DEPT").slice(0, 50);
+}
+
 export async function createDepartment(
   actor: AuthenticatedUser,
-  input: { collegeId: string; name: string; code: string }
+  input: { collegeId: string; name: string; code?: string }
 ) {
   if (
     actor.role === UserRole.COLLEGE_ADMIN &&
@@ -83,11 +98,13 @@ export async function createDepartment(
     throw new AppError("You can only manage your assigned college", 403, "FORBIDDEN");
   }
 
+  const code = (input.code?.trim() || generateDepartmentCode(input.name)).toUpperCase();
+
   return prisma.department.create({
     data: {
       collegeId: input.collegeId,
       name: input.name,
-      code: input.code.toUpperCase(),
+      code,
     },
     include: {
       college: { select: { id: true, name: true, code: true } },
@@ -159,13 +176,29 @@ export async function listCourses(
   return { items, total };
 }
 
+function generateCourseCode(name: string): string {
+  const words = name
+    .replace(/[^a-zA-Z0-9\s]/g, " ")
+    .split(/\s+/)
+    .filter(Boolean);
+  const base =
+    words.length === 1
+      ? words[0]!.slice(0, 10).toUpperCase()
+      : words
+          .slice(0, 5)
+          .map((w) => w.slice(0, 3).toUpperCase())
+          .join("-");
+  const suffix = String(Date.now() % 1000).padStart(3, "0");
+  return `${base || "CRS"}-${suffix}`.slice(0, 50);
+}
+
 export async function createCourse(
   actor: AuthenticatedUser,
   input: {
     collegeId: string;
     departmentId?: string;
     name: string;
-    code: string;
+    code?: string;
     degreeType: string;
     durationYears: number;
     intakeCapacity: number;
@@ -180,12 +213,14 @@ export async function createCourse(
     throw new AppError("You can only manage your assigned college", 403, "FORBIDDEN");
   }
 
+  const code = (input.code?.trim() || generateCourseCode(input.name)).toUpperCase();
+
   return prisma.course.create({
     data: {
       collegeId: input.collegeId,
       departmentId: input.departmentId ?? null,
       name: input.name,
-      code: input.code.toUpperCase(),
+      code,
       degreeType: input.degreeType,
       durationYears: input.durationYears,
       intakeCapacity: input.intakeCapacity,
