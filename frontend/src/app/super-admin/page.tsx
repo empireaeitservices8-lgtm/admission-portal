@@ -5,28 +5,30 @@ import Link from "next/link";
 import { Briefcase, Building2, CreditCard, Users } from "lucide-react";
 import { SuperAdminShell } from "@/components/dashboards/SuperAdminShell";
 import { DataTable, PageHeader, StatCard, StatusBadge } from "@/components/ui";
-import { usersApi } from "@/lib/api-client";
-import {
-  INITIAL_APPLICATIONS,
-  INITIAL_COLLEGES,
-  INITIAL_PAYMENTS,
-} from "@/lib/mock-admin-data";
+import { collegesApi, usersApi } from "@/lib/api-client";
+import { INITIAL_APPLICATIONS, INITIAL_PAYMENTS } from "@/lib/mock-admin-data";
 
 export default function SuperAdminOverviewPage() {
+  const [activeColleges, setActiveColleges] = useState(0);
+  const [totalColleges, setTotalColleges] = useState(0);
   const [pendingConsultancies, setPendingConsultancies] = useState(0);
   const [totalUsers, setTotalUsers] = useState(0);
 
   useEffect(() => {
     void (async () => {
       try {
-        const [consultanciesRes, usersRes] = await Promise.all([
-          usersApi.listConsultancies({ isActive: false, limit: 5 }),
+        const [activeColRes, allColRes, consultanciesRes, usersRes] = await Promise.all([
+          collegesApi.list({ isActive: true, limit: 1 }),
+          collegesApi.list({ limit: 1 }),
+          usersApi.listConsultancies({ isActive: false, limit: 1 }),
           usersApi.list({ limit: 1 }),
         ]);
+        setActiveColleges(activeColRes.pagination.total);
+        setTotalColleges(allColRes.pagination.total);
         setPendingConsultancies(consultanciesRes.pagination.total);
         setTotalUsers(usersRes.pagination.total);
       } catch {
-        // Keep initial counts if offline
+        // Keep defaults if offline
       }
     })();
   }, []);
@@ -52,8 +54,8 @@ export default function SuperAdminOverviewPage() {
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard
           label="Active Colleges"
-          value={INITIAL_COLLEGES.filter((c) => c.isActive).length}
-          subtitle={`${INITIAL_COLLEGES.length} total registered`}
+          value={activeColleges}
+          subtitle={`${totalColleges} total registered`}
           icon={Building2}
           accent="blue"
         />
@@ -86,7 +88,7 @@ export default function SuperAdminOverviewPage() {
             Recent Applications Across Colleges
           </h2>
           <Link
-            href="/super-admin/admissions"
+            href="/super-admin/applications"
             className="text-sm font-medium text-blue-600 hover:underline"
           >
             View all &rarr;
@@ -121,4 +123,3 @@ export default function SuperAdminOverviewPage() {
     </SuperAdminShell>
   );
 }
-
