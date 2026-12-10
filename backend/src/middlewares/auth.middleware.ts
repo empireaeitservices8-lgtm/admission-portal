@@ -1,6 +1,7 @@
 import type { NextFunction, Request, Response } from "express";
 import { UserRole } from "@prisma/client";
 import { prisma } from "../config/database";
+import { env } from "../config/env";
 import { isAccessTokenBlacklisted } from "../config/redis";
 import { verifyAccessToken } from "../services/token.service";
 import { AppError } from "../utils/appError";
@@ -49,6 +50,17 @@ export async function authenticate(
 
     if (!user.isActive) {
       throw new AppError("Account is inactive or pending approval", 403, "ACCOUNT_INACTIVE");
+    }
+
+    if (
+      !env.CONSULTANCY_ENABLED &&
+      (user.role === UserRole.CONSULTANCY_ADMIN || user.role === UserRole.CONSULTANCY_STAFF)
+    ) {
+      throw new AppError(
+        "Consultancy features are currently disabled",
+        403,
+        "CONSULTANCY_DISABLED"
+      );
     }
 
     if (

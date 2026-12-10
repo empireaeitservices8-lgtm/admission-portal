@@ -12,6 +12,7 @@ import {
   StatusBadge,
 } from "@/components/ui";
 import { INITIAL_APPLICATIONS, type ApplicationRecord } from "@/lib/mock-admin-data";
+import { CONSULTANCY_ENABLED } from "@/lib/features";
 
 const PROGRESS_STEPS: Array<{ key: ApplicationRecord["status"]; label: string }> = [
   { key: "SUBMITTED", label: "Submitted" },
@@ -59,7 +60,11 @@ export default function SuperAdminApplicationsPage() {
     <SuperAdminShell>
       <PageHeader
         title="Student Applications"
-        description="Track every student application across colleges, consultancies, and approval stages."
+        description={
+          CONSULTANCY_ENABLED
+            ? "Track every student application across colleges, consultancies, and approval stages."
+            : "Track every student application across colleges and approval stages."
+        }
         breadcrumbs={[
           { label: "Super Admin", href: "/super-admin" },
           { label: "Applications" },
@@ -95,15 +100,17 @@ export default function SuperAdminApplicationsPage() {
           className="w-full sm:w-80"
         />
         <div className="flex flex-wrap items-center gap-2">
-          <FilterDropdown
-            label="Source"
-            value={sourceFilter}
-            onChange={setSourceFilter}
-            options={[
-              { label: "Direct Student", value: "DIRECT" },
-              { label: "Via Consultancy", value: "CONSULTANCY" },
-            ]}
-          />
+          {CONSULTANCY_ENABLED && (
+            <FilterDropdown
+              label="Source"
+              value={sourceFilter}
+              onChange={setSourceFilter}
+              options={[
+                { label: "Direct Student", value: "DIRECT" },
+                { label: "Via Consultancy", value: "CONSULTANCY" },
+              ]}
+            />
+          )}
           <FilterDropdown
             label="Status"
             value={statusFilter}
@@ -144,11 +151,15 @@ export default function SuperAdminApplicationsPage() {
           },
           { key: "college", header: "College", render: (r) => r.collegeName },
           { key: "course", header: "Course", render: (r) => r.courseName },
-          {
-            key: "source",
-            header: "Source",
-            render: (r) => r.consultancyName ?? "Direct",
-          },
+          ...(CONSULTANCY_ENABLED
+            ? [
+                {
+                  key: "source",
+                  header: "Source",
+                  render: (r: ApplicationRecord) => r.consultancyName ?? "Direct",
+                },
+              ]
+            : []),
           {
             key: "status",
             header: "Status",
@@ -227,12 +238,14 @@ export default function SuperAdminApplicationsPage() {
                 <dt className="text-xs text-slate-500">Student Email</dt>
                 <dd className="font-medium text-slate-900">{selected.studentEmail}</dd>
               </div>
-              <div>
-                <dt className="text-xs text-slate-500">Application Channel</dt>
-                <dd className="font-medium text-slate-900">
-                  {selected.consultancyName ?? "Direct Student"}
-                </dd>
-              </div>
+              {CONSULTANCY_ENABLED && (
+                <div>
+                  <dt className="text-xs text-slate-500">Application Channel</dt>
+                  <dd className="font-medium text-slate-900">
+                    {selected.consultancyName ?? "Direct Student"}
+                  </dd>
+                </div>
+              )}
               <div>
                 <dt className="text-xs text-slate-500">Target College</dt>
                 <dd className="font-medium text-slate-900">{selected.collegeName}</dd>

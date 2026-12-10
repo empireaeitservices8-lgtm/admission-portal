@@ -2,6 +2,7 @@ import { Router } from "express";
 import { UserRole } from "@prisma/client";
 import * as reportController from "../controllers/report.controller";
 import { authenticate, authorize } from "../middlewares/auth.middleware";
+import { requireConsultancyEnabled } from "../middlewares/feature.middleware";
 import { validate } from "../middlewares/validate.middleware";
 import {
   collegeAdminReportQuerySchema,
@@ -28,6 +29,7 @@ router.get(
 
 router.get(
   "/consultancy",
+  requireConsultancyEnabled,
   authorize(UserRole.CONSULTANCY_ADMIN),
   reportController.getConsultancyReport
 );

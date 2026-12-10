@@ -395,6 +395,17 @@ export async function login(
     throw new AppError("Invalid email or password", 401, "INVALID_CREDENTIALS");
   }
 
+  if (
+    !env.CONSULTANCY_ENABLED &&
+    (user.role === UserRole.CONSULTANCY_ADMIN || user.role === UserRole.CONSULTANCY_STAFF)
+  ) {
+    throw new AppError(
+      "Consultancy features are currently disabled",
+      403,
+      "CONSULTANCY_DISABLED"
+    );
+  }
+
   const allowedRoles = expectedRoles ?? (input.role ? [input.role] : undefined);
   if (allowedRoles && !allowedRoles.includes(user.role)) {
     throw new AppError(
@@ -603,6 +614,17 @@ export async function refreshSession(rawRefreshToken: string) {
       studentProfile: { select: { id: true } },
     },
   });
+
+  if (
+    !env.CONSULTANCY_ENABLED &&
+    (user.role === UserRole.CONSULTANCY_ADMIN || user.role === UserRole.CONSULTANCY_STAFF)
+  ) {
+    throw new AppError(
+      "Consultancy features are currently disabled",
+      403,
+      "CONSULTANCY_DISABLED"
+    );
+  }
 
   return {
     user: sanitizeUser(user),

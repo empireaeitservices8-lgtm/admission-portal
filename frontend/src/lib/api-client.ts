@@ -943,3 +943,87 @@ export const reportsApi = {
     apiRequest<ApiResponse<ConsultancyReportData>>("/reports/consultancy"),
 };
 
+export interface SeatBookingRecord {
+  id: string;
+  bookingCode: string;
+  status: "PENDING_PAYMENT" | "CONFIRMED" | "CANCELLED" | "REFUNDED";
+  bookedAt: string;
+  confirmedAt: string | null;
+  cancelledAt: string | null;
+  student: {
+    id: string;
+    fullName: string;
+    email: string;
+    phone: string | null;
+  };
+  consultancy: { id: string; name: string; code: string } | null;
+  college: { id: string; name: string; code: string };
+  course: { id: string; name: string; code: string };
+  academicYear: string;
+  quotaType: string;
+  amount: number;
+  paymentStatus: string | null;
+}
+
+export interface SeatBookingListResponse {
+  summary: {
+    totalBookings: number;
+    confirmedCount: number;
+    pendingPaymentCount: number;
+    cancelledCount: number;
+    activeHoldsCount: number;
+  };
+  items: SeatBookingRecord[];
+  pagination: {
+    page: number;
+    limit: number;
+    total: number;
+    totalPages: number;
+  };
+}
+
+export interface SeatHoldRecord {
+  id: string;
+  status: "ACTIVE" | "CONVERTED" | "EXPIRED" | "RELEASED";
+  expiresAt: string;
+  createdAt: string;
+  student: {
+    id: string;
+    fullName: string;
+    email: string;
+    phone: string | null;
+  };
+  consultancy: { id: string; name: string; code: string } | null;
+  college: { id: string; name: string; code: string };
+  course: { id: string; name: string; code: string; bookingFee: number };
+  academicYear: string;
+  quotaType: string;
+}
+
+export const bookingsApi = {
+  list: (
+    params: { search?: string; status?: string; page?: number; limit?: number } = {}
+  ) => {
+    const query = new URLSearchParams();
+    if (params.search) query.set("search", params.search);
+    if (params.status) query.set("status", params.status);
+    if (params.page) query.set("page", String(params.page));
+    if (params.limit) query.set("limit", String(params.limit));
+    return apiRequest<ApiResponse<SeatBookingListResponse>>(
+      `/bookings?${query.toString()}`
+    );
+  },
+  listHolds: (
+    params: { search?: string; status?: string; page?: number; limit?: number } = {}
+  ) => {
+    const query = new URLSearchParams();
+    if (params.search) query.set("search", params.search);
+    if (params.status) query.set("status", params.status);
+    if (params.page) query.set("page", String(params.page));
+    if (params.limit) query.set("limit", String(params.limit));
+    return apiRequest<PaginatedResponse<SeatHoldRecord>>(
+      `/bookings/holds?${query.toString()}`
+    );
+  },
+};
+

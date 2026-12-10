@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import {
   Briefcase,
+  Building2,
   CheckCircle2,
   CreditCard,
   Download,
@@ -25,6 +26,7 @@ import {
   reportsApi,
   type SuperAdminReportData,
 } from "@/lib/api-client";
+import { CONSULTANCY_ENABLED } from "@/lib/features";
 
 export default function SuperAdminReportsPage() {
   const { showToast } = useToast();
@@ -164,13 +166,23 @@ export default function SuperAdminReportsPage() {
           icon={CheckCircle2}
           accent="emerald"
         />
-        <StatCard
-          label="Active Consultancies"
-          value={summary?.activeConsultancies ?? 0}
-          subtitle={`${summary?.totalConsultancies ?? 0} total • ${summary?.activeColleges ?? 0}/${summary?.totalColleges ?? 0} active colleges`}
-          icon={Briefcase}
-          accent="violet"
-        />
+        {CONSULTANCY_ENABLED ? (
+          <StatCard
+            label="Active Consultancies"
+            value={summary?.activeConsultancies ?? 0}
+            subtitle={`${summary?.totalConsultancies ?? 0} total • ${summary?.activeColleges ?? 0}/${summary?.totalColleges ?? 0} active colleges`}
+            icon={Briefcase}
+            accent="violet"
+          />
+        ) : (
+          <StatCard
+            label="Active Colleges"
+            value={summary?.activeColleges ?? 0}
+            subtitle={`${summary?.totalColleges ?? 0} total • ${summary?.totalCourses ?? 0} courses`}
+            icon={Building2}
+            accent="violet"
+          />
+        )}
         <StatCard
           label="Collected Revenue"
           value={`INR ${(summary?.totalRevenue ?? 0).toLocaleString("en-IN")}`}

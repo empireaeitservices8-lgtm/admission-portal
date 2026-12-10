@@ -6,6 +6,7 @@ export { DashboardShell } from "./DashboardShell";
 export { DataTable, type DataTableColumn } from "./DataTable";
 export { DatePicker } from "./DatePicker";
 export { EmptyState } from "./EmptyState";
+export { FeatureDisabledNotice } from "./FeatureDisabledNotice";
 export { FilterDropdown, type FilterOption } from "./FilterDropdown";
 export { FormInput } from "./FormInput";
 export { FormSelect, type SelectOption } from "./FormSelect";

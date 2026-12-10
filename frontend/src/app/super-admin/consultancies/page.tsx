@@ -6,6 +6,7 @@ import { SuperAdminShell } from "@/components/dashboards/SuperAdminShell";
 import {
   ConfirmDialog,
   DataTable,
+  FeatureDisabledNotice,
   FilterDropdown,
   PageHeader,
   Pagination,
@@ -13,6 +14,7 @@ import {
   useToast,
 } from "@/components/ui";
 import { ApiClientError, usersApi } from "@/lib/api-client";
+import { CONSULTANCY_ENABLED } from "@/lib/features";
 import type { AuthUser } from "@/types/auth";
 
 interface ConsultancyItem {
@@ -91,8 +93,22 @@ export default function SuperAdminConsultanciesPage() {
   }, [tab, statusFilter, page, showToast]);
 
   useEffect(() => {
+    if (!CONSULTANCY_ENABLED) return;
     void fetchData();
   }, [fetchData]);
+
+  if (!CONSULTANCY_ENABLED) {
+    return (
+      <SuperAdminShell>
+        <FeatureDisabledNotice
+          title="Consultancies Module Disabled"
+          description="Consultancy management is currently disabled on this platform."
+          backHref="/super-admin"
+          backLabel="Back to Super Admin Overview"
+        />
+      </SuperAdminShell>
+    );
+  }
 
   async function handleApproval() {
     if (!confirmAction) return;
