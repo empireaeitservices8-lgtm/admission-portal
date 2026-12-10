@@ -100,10 +100,23 @@ export async function listCourses(
   actor: AuthenticatedUser,
   query: { search?: string; collegeId?: string; page: number; limit: number }
 ) {
+  const isManager =
+    actor.role === UserRole.SUPER_ADMIN || actor.role === UserRole.COLLEGE_ADMIN;
+
   const where: Prisma.CourseWhereInput = {
     ...(query.collegeId ? { collegeId: query.collegeId } : {}),
     ...(actor.role === UserRole.COLLEGE_ADMIN
       ? { collegeId: { in: actor.collegeIds } }
+      : {}),
+    ...(!isManager
+      ? {
+          isActive: true,
+          seatQuotas: {
+            some: {
+              availableSeats: { gt: 0 },
+            },
+          },
+        }
       : {}),
     ...(query.search
       ? {
@@ -123,6 +136,17 @@ export async function listCourses(
       include: {
         college: { select: { id: true, name: true, code: true } },
         department: { select: { id: true, name: true, code: true } },
+        seatQuotas: {
+          select: {
+            id: true,
+            academicYear: true,
+            quotaType: true,
+            totalSeats: true,
+            availableSeats: true,
+            heldSeats: true,
+            bookedSeats: true,
+          },
+        },
         _count: { select: { seatQuotas: true, applications: true } },
       },
       skip: (query.page - 1) * query.limit,
@@ -146,7 +170,7 @@ export async function createCourse(
     durationYears: number;
     intakeCapacity: number;
     tuitionFee: number;
-    bookingFee: number;
+    bookingFee?: number;
   }
 ) {
   if (
@@ -166,7 +190,7 @@ export async function createCourse(
       durationYears: input.durationYears,
       intakeCapacity: input.intakeCapacity,
       tuitionFee: input.tuitionFee,
-      bookingFee: input.bookingFee,
+      bookingFee: input.bookingFee ?? 0,
       isActive: true,
     },
     include: {

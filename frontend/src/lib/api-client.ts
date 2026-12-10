@@ -164,6 +164,27 @@ export const authApi = {
         skipAuth: true,
       }
     ),
+  registerCollege: (body: {
+    fullName: string;
+    email: string;
+    phone: string;
+    password: string;
+    collegeName: string;
+    collegeCode?: string;
+    city: string;
+    state: string;
+    country?: string;
+    accreditation?: string;
+    website?: string;
+  }) =>
+    apiRequest<ApiResponse<{ status: string; message: string }>>(
+      "/auth/register/college",
+      {
+        method: "POST",
+        body: JSON.stringify(body),
+        skipAuth: true,
+      }
+    ),
   me: () => apiRequest<ApiResponse<AuthUser>>("/auth/me"),
   updateMe: (body: { fullName?: string; phone?: string | null }) =>
     apiRequest<ApiResponse<AuthUser>>("/auth/me", {
@@ -295,6 +316,8 @@ export interface CollegeItem {
   country: string;
   accreditation: string | null;
   website: string | null;
+  admissionStartDate?: string | null;
+  admissionEndDate?: string | null;
   isActive: boolean;
   createdAt: string;
   adminUser?: { id: string; fullName: string; email: string } | null;
@@ -422,7 +445,56 @@ export const collegesApi = {
     apiRequest<ApiResponse<{ deletedCount: number }>>("/colleges", {
       method: "DELETE",
     }),
+  getMine: () =>
+    apiRequest<ApiResponse<CollegeDetailsItem>>("/colleges/me"),
+  updateMine: (body: {
+    name?: string;
+    city?: string;
+    state?: string;
+    country?: string;
+    accreditation?: string | null;
+    website?: string | null;
+    admissionStartDate?: string | null;
+    admissionEndDate?: string | null;
+  }) =>
+    apiRequest<ApiResponse<CollegeItem>>("/colleges/me", {
+      method: "PATCH",
+      body: JSON.stringify(body),
+    }),
+  listMyBlockedSeats: () =>
+    apiRequest<ApiResponse<BlockedSeatItem[]>>("/colleges/me/blocked-seats"),
 };
+
+export interface BlockedSeatItem {
+  id: string;
+  status: "ACTIVE" | "CONVERTED" | "EXPIRED" | "RELEASED";
+  expiresAt: string;
+  createdAt: string;
+  student: {
+    id: string;
+    fullName: string;
+    email: string;
+    phone: string | null;
+  };
+  consultancy: {
+    id: string;
+    name: string;
+    code: string;
+  } | null;
+  course: {
+    id: string;
+    name: string;
+    code: string;
+    tuitionFee: string | number;
+  };
+  quota: {
+    id: string;
+    academicYear: string;
+    quotaType: string;
+    totalSeats: number;
+    availableSeats: number;
+  };
+}
 
 export interface AcademicsOverview {
   departmentsCount: number;
@@ -456,6 +528,15 @@ export interface CourseItem {
   isActive: boolean;
   college: { id: string; name: string; code: string };
   department?: { id: string; name: string; code: string } | null;
+  seatQuotas?: Array<{
+    id: string;
+    academicYear: string;
+    quotaType: string;
+    totalSeats: number;
+    availableSeats: number;
+    heldSeats: number;
+    bookedSeats: number;
+  }>;
 }
 
 export interface SeatQuotaItem {
@@ -515,7 +596,7 @@ export const academicsApi = {
     durationYears: number;
     intakeCapacity: number;
     tuitionFee: number;
-    bookingFee: number;
+    bookingFee?: number;
   }) =>
     apiRequest<ApiResponse<CourseItem>>("/academics/courses", {
       method: "POST",

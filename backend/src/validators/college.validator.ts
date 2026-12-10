@@ -90,3 +90,38 @@ export const importCollegesSchema = z.object({
   }),
 });
 
+export const approveCollegeSchema = z.object({
+  params: z.object({
+    id: z.string().min(1),
+  }),
+  body: z.object({
+    approved: z.boolean(),
+    reason: z.string().trim().max(300).optional(),
+  }),
+});
+
+export const updateMyCollegeSchema = z.object({
+  body: z
+    .object({
+      name: z.string().trim().min(2).max(200).optional(),
+      city: z.string().trim().min(1).max(100).optional(),
+      state: z.string().trim().min(1).max(100).optional(),
+      country: z.string().trim().min(1).max(100).optional(),
+      accreditation: z.string().trim().max(100).nullable().optional(),
+      website: z.string().trim().max(255).nullable().optional(),
+      admissionStartDate: z.string().datetime().nullable().optional(),
+      admissionEndDate: z.string().datetime().nullable().optional(),
+    })
+    .refine(
+      (data) => {
+        if (data.admissionStartDate && data.admissionEndDate) {
+          return new Date(data.admissionEndDate) >= new Date(data.admissionStartDate);
+        }
+        return true;
+      },
+      {
+        message: "Admission closing date must be on or after the starting date",
+      }
+    ),
+});
+

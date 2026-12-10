@@ -57,3 +57,31 @@ export async function deleteAllColleges(req: Request, res: Response): Promise<vo
   sendSuccess(res, result, `Deleted ${result.deletedCount} college(s)`);
 }
 
+export async function getMyCollege(req: Request, res: Response): Promise<void> {
+  const college = await collegeService.getMyCollege(req.user!);
+  sendSuccess(res, college, "College details fetched");
+}
+
+export async function updateMyCollege(req: Request, res: Response): Promise<void> {
+  const college = await collegeService.updateMyCollege(req.user!, req.body);
+  sendSuccess(res, college, "College settings updated successfully");
+}
+
+export async function getMyBlockedSeats(req: Request, res: Response): Promise<void> {
+  const holds = await collegeService.getMyBlockedSeats(req.user!);
+  sendSuccess(res, holds, "Blocked seats fetched");
+}
+
+export async function approveCollege(req: Request, res: Response): Promise<void> {
+  const college = await collegeService.approveCollege(
+    req.user!,
+    String(req.params.id),
+    req.body
+  );
+  sendSuccess(
+    res,
+    college,
+    req.body.approved ? "College approved and activated" : "College rejected"
+  );
+}
+

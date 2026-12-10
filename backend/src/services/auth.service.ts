@@ -250,6 +250,123 @@ export async function registerConsultancy(input: {
   };
 }
 
+export async function registerCollege(input: {
+  fullName: string;
+  email: string;
+  phone: string;
+  password: string;
+  collegeName: string;
+  collegeCode?: string;
+  city: string;
+  state: string;
+  country?: string;
+  accreditation?: string;
+  website?: string;
+}) {
+  const generatedCode = (() => {
+    const prefix = input.collegeName
+      .replace(/[^a-zA-Z0-9\s]/g, "")
+      .split(/\s+/)
+      .filter(Boolean)
+      .slice(0, 3)
+      .map((w) => w[0]?.toUpperCase() ?? "")
+      .join("");
+    const cityPart = input.city
+      .replace(/[^a-zA-Z0-9]/g, "")
+      .slice(0, 3)
+      .toUpperCase();
+    const suffix = String(Date.now() % 10000).padStart(4, "0");
+    return `${prefix || "COL"}-${cityPart || "IND"}-${suffix}`.slice(0, 50);
+  })();
+
+  const code = (input.collegeCode?.trim() || generatedCode).toUpperCase();
+
+  const [existingUser, existingCollege] = await Promise.all([
+    prisma.user.findFirst({
+      where: {
+        OR: [{ email: input.email }, { phone: input.phone }],
+      },
+    }),
+    prisma.college.findUnique({
+      where: { code },
+    }),
+  ]);
+
+  if (existingUser) {
+    throw new AppError(
+      "A user with this email or phone already exists",
+      409,
+      "USER_EXISTS"
+    );
+  }
+  if (existingCollege) {
+    throw new AppError(
+      `A college with code ${code} already exists`,
+      409,
+      "COLLEGE_EXISTS"
+    );
+  }
+
+  const passwordHash = await hashPassword(input.password);
+
+  const result = await prisma.$transaction(async (tx) => {
+    // College accounts remain pending (isActive: false) until Super Admin approval
+    const user = await tx.user.create({
+      data: {
+        email: input.email,
+        phone: input.phone,
+        passwordHash,
+        fullName: input.fullName,
+        role: UserRole.COLLEGE_ADMIN,
+        isActive: false,
+      },
+    });
+
+    const college = await tx.college.create({
+      data: {
+        name: input.collegeName,
+        code,
+        city: input.city,
+        state: input.state,
+        country: input.country?.trim() || "India",
+        accreditation: input.accreditation?.trim() || null,
+        website: input.website?.trim() || null,
+        isActive: false,
+        adminUserId: user.id,
+      },
+    });
+
+    await tx.auditLog.create({
+      data: {
+        actorUserId: user.id,
+        action: "COLLEGE_REGISTRATION_SUBMITTED",
+        entityType: "College",
+        entityId: college.id,
+      },
+    });
+
+    return { user, college };
+  });
+
+  return {
+    status: "PENDING_APPROVAL",
+    message: "College registration submitted and is pending Super Admin approval",
+    user: {
+      id: result.user.id,
+      email: result.user.email,
+      fullName: result.user.fullName,
+      role: result.user.role,
+      isActive: result.user.isActive,
+    },
+    college: {
+      id: result.college.id,
+      name: result.college.name,
+      code: result.college.code,
+      isActive: result.college.isActive,
+    },
+  };
+}
+
 export async function login(
   input: { email: string; password: string; role?: UserRole },
   expectedRoles?: UserRole[]
@@ -257,7 +374,7 @@ export async function login(
   const user = await prisma.user.findUnique({
     where: { email: input.email },
     include: {
-      managedColleges: { select: { id: true, name: true, code: true } },
+      managedColleges: { select: { id: true, name: true, code: true, isActive: true } },
       consultancyStaff: {
         where: { isActive: true },
         include: {
@@ -298,7 +415,29 @@ export async function login(
         "PENDING_APPROVAL"
       );
     }
+    if (
+      user.role === UserRole.COLLEGE_ADMIN &&
+      user.managedColleges[0]?.isActive === false
+    ) {
+      throw new AppError(
+        "Your college account is pending Super Admin approval",
+        403,
+        "PENDING_APPROVAL"
+      );
+    }
     throw new AppError("Your account has been deactivated", 403, "ACCOUNT_INACTIVE");
+  }
+
+  if (
+    user.role === UserRole.COLLEGE_ADMIN &&
+    user.managedColleges[0] &&
+    !user.managedColleges[0].isActive
+  ) {
+    throw new AppError(
+      "Your college is currently inactive or pending approval",
+      403,
+      "COLLEGE_INACTIVE"
+    );
   }
 
   if (
@@ -375,7 +514,7 @@ export async function verifyStudentOtpLogin(input: {
       ...(input.email ? { email: input.email } : { phone: input.phone }),
     },
     include: {
-      managedColleges: { select: { id: true, name: true, code: true } },
+      managedColleges: { select: { id: true, name: true, code: true, isActive: true } },
       consultancyStaff: {
         where: { isActive: true },
         include: {
@@ -414,7 +553,7 @@ export async function verifyStudentOtpLogin(input: {
       ...(input.email && !user.emailVerified ? { emailVerified: true } : {}),
     },
     include: {
-      managedColleges: { select: { id: true, name: true, code: true } },
+      managedColleges: { select: { id: true, name: true, code: true, isActive: true } },
       consultancyStaff: {
         where: { isActive: true },
         include: {
@@ -449,7 +588,7 @@ export async function refreshSession(rawRefreshToken: string) {
   const user = await prisma.user.findUniqueOrThrow({
     where: { id: rotated.user.id },
     include: {
-      managedColleges: { select: { id: true, name: true, code: true } },
+      managedColleges: { select: { id: true, name: true, code: true, isActive: true } },
       consultancyStaff: {
         where: { isActive: true },
         include: {
@@ -609,7 +748,7 @@ export async function getCurrentUser(userId: string) {
   const user = await prisma.user.findUnique({
     where: { id: userId },
     include: {
-      managedColleges: { select: { id: true, name: true, code: true } },
+      managedColleges: { select: { id: true, name: true, code: true, isActive: true } },
       consultancyStaff: {
         where: { isActive: true },
         include: {
@@ -648,7 +787,7 @@ export async function updateProfile(
       ...(input.phone !== undefined ? { phone: input.phone } : {}),
     },
     include: {
-      managedColleges: { select: { id: true, name: true, code: true } },
+      managedColleges: { select: { id: true, name: true, code: true, isActive: true } },
       consultancyStaff: {
         where: { isActive: true },
         include: {

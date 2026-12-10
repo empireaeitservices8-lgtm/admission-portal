@@ -170,8 +170,10 @@ model College {
   state         String   @db.VarChar(100)
   country       String   @default("India") @db.VarChar(100)
   accreditation String?  @db.VarChar(100)
-  website       String?  @db.VarChar(255)
-  isActive      Boolean  @default(true)
+  website            String?   @db.VarChar(255)
+  admissionStartDate DateTime?
+  admissionEndDate   DateTime?
+  isActive           Boolean   @default(true)
   adminUserId   String?
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
@@ -211,7 +213,7 @@ model Course {
   durationYears  Int
   intakeCapacity Int
   tuitionFee     Decimal  @db.Decimal(12, 2)
-  bookingFee     Decimal  @db.Decimal(12, 2)
+  bookingFee     Decimal  @default(0) @db.Decimal(12, 2)
   isActive       Boolean  @default(true)
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt

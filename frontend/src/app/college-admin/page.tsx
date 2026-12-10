@@ -1,32 +1,90 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { BookOpen, CheckSquare, FileText, Users } from "lucide-react";
+import { BookOpen, CalendarRange, Lock, Users } from "lucide-react";
 import { CollegeAdminShell } from "@/components/dashboards/CollegeAdminShell";
 import { DataTable, PageHeader, StatCard, StatusBadge } from "@/components/ui";
+import {
+  academicsApi,
+  collegesApi,
+  type AcademicsOverview,
+  type BlockedSeatItem,
+  type CollegeDetailsItem,
+} from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
-import { INITIAL_APPLICATIONS, INITIAL_BOOKINGS, INITIAL_COURSES } from "@/lib/mock-admin-data";
+
+function getAdmissionWindowStatus(start?: string | null, end?: string | null) {
+  if (!start || !end) return { label: "Not Set", variant: "warning" as const };
+  const now = Date.now();
+  const s = new Date(start).getTime();
+  const e = new Date(end).getTime();
+  if (now < s) return { label: "Upcoming", variant: "info" as const };
+  if (now > e) return { label: "Closed", variant: "danger" as const };
+  return { label: "Open", variant: "success" as const };
+}
+
+function formatDate(iso?: string | null) {
+  if (!iso) return "Not set";
+  return new Date(iso).toLocaleDateString("en-IN", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+  });
+}
 
 export default function CollegeAdminOverviewPage() {
   const { user } = useAuth();
-  const collegeId = user?.college?.id ?? "col_1";
-  const collegeApps = INITIAL_APPLICATIONS.filter((a) => a.collegeId === collegeId);
-  const collegeCourses = INITIAL_COURSES.filter((c) => c.collegeId === collegeId);
-  const collegeBookings = INITIAL_BOOKINGS.filter((b) => b.collegeId === collegeId);
+  const [college, setCollege] = useState<CollegeDetailsItem | null>(null);
+  const [overview, setOverview] = useState<AcademicsOverview | null>(null);
+  const [blockedSeats, setBlockedSeats] = useState<BlockedSeatItem[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    let active = true;
+    async function load() {
+      try {
+        const [colRes, ovRes, holdsRes] = await Promise.all([
+          collegesApi.getMine(),
+          academicsApi.overview(),
+          collegesApi.listMyBlockedSeats(),
+        ]);
+        if (!active) return;
+        setCollege(colRes.data);
+        setOverview(ovRes.data);
+        setBlockedSeats(holdsRes.data);
+      } catch {
+        // Keep graceful empty state
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
+    void load();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const windowStatus = getAdmissionWindowStatus(
+    college?.admissionStartDate,
+    college?.admissionEndDate
+  );
+  const activeBlocked = blockedSeats.filter((b) => b.status === "ACTIVE");
 
   return (
     <CollegeAdminShell>
       <PageHeader
         title="College Dashboard Overview"
-        description={`Scoped operational view for ${user?.college?.name ?? "your assigned college"}.`}
-        breadcrumbs={[{ label: "College Admin" }, { label: "Overview" }]}
+        description={`Manage courses, tuition fees, available seats, admission dates, and blocked seats for ${
+          college?.name ?? user?.college?.name ?? "your college"
+        }.`}
+        breadcrumbs={[{ label: "College Portal" }, { label: "Overview" }]}
         actions={
           <Link
-            href="/college-admin/applications"
+            href="/college-admin/inventory"
             className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700"
           >
-            Review Applications
+            Set Admission Dates &amp; Seats
           </Link>
         }
       />
@@ -34,51 +92,95 @@ export default function CollegeAdminOverviewPage() {
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard
           label="Active Courses"
-          value={collegeCourses.length}
+          value={loading ? "—" : (overview?.coursesCount ?? 0)}
           icon={BookOpen}
           accent="blue"
         />
         <StatCard
-          label="Student Applications"
-          value={collegeApps.length}
-          icon={FileText}
-          accent="amber"
-        />
-        <StatCard
-          label="Booking Requests"
-          value={collegeBookings.length}
-          icon={CheckSquare}
+          label="Available Seats"
+          value={loading ? "—" : (overview?.availableSeats ?? 0)}
+          hint={overview ? `of ${overview.totalSeats} total seats` : undefined}
+          icon={Users}
           accent="emerald"
         />
         <StatCard
-          label="Total Intake"
-          value={collegeCourses.reduce((s, c) => s + c.intakeCapacity, 0)}
-          icon={Users}
+          label="Active Blocked Seats"
+          value={loading ? "—" : activeBlocked.length}
+          hint={`${blockedSeats.length} total records`}
+          icon={Lock}
+          accent="amber"
+        />
+        <StatCard
+          label="Admission Window"
+          value={loading ? "—" : windowStatus.label}
+          hint={
+            college?.admissionStartDate && college?.admissionEndDate
+              ? `${formatDate(college.admissionStartDate)} – ${formatDate(college.admissionEndDate)}`
+              : "Configure in Admission Dates"
+          }
+          icon={CalendarRange}
           accent="violet"
         />
       </div>
 
       <div className="mt-8 space-y-4">
-        <h2 className="text-base font-semibold text-slate-900">
-          Recent Student Applications
-        </h2>
+        <div className="flex items-center justify-between">
+          <h2 className="text-base font-semibold text-slate-900">
+            Recent Blocked Seats
+          </h2>
+          <Link
+            href="/college-admin/bookings"
+            className="text-xs font-medium text-blue-600 hover:underline"
+          >
+            View all blocked seats &rarr;
+          </Link>
+        </div>
+
         <DataTable
-          data={collegeApps}
+          data={blockedSeats.slice(0, 8)}
           rowKey={(r) => r.id}
+          loading={loading}
+          emptyTitle="No blocked seats yet"
+          emptyDescription="When a student or consultancy blocks a seat in your courses, it will appear here."
           columns={[
-            { key: "num", header: "Application #", render: (r) => r.applicationNumber },
-            { key: "student", header: "Student", render: (r) => r.studentName },
-            { key: "course", header: "Course", render: (r) => r.courseName },
+            {
+              key: "student",
+              header: "Student",
+              render: (r) => (
+                <div>
+                  <p className="font-medium text-slate-900">{r.student.fullName}</p>
+                  <p className="text-xs text-slate-500">{r.student.email}</p>
+                </div>
+              ),
+            },
+            {
+              key: "course",
+              header: "Course",
+              render: (r) => `${r.course.name} (${r.course.code})`,
+            },
+            {
+              key: "quota",
+              header: "Quota",
+              render: (r) => <StatusBadge status={r.quota.quotaType} variant="info" />,
+            },
+            {
+              key: "consultancy",
+              header: "Consultancy",
+              render: (r) => r.consultancy?.name ?? "Direct Student",
+            },
             {
               key: "status",
               header: "Status",
               render: (r) => <StatusBadge status={r.status} />,
             },
-            { key: "submitted", header: "Submitted", render: (r) => r.submittedAt },
+            {
+              key: "expires",
+              header: "Blocked On",
+              render: (r) => formatDate(r.createdAt),
+            },
           ]}
         />
       </div>
     </CollegeAdminShell>
   );
 }
-

@@ -8,6 +8,7 @@ import {
   loginSchema,
   logoutSchema,
   refreshTokenSchema,
+  registerCollegeSchema,
   registerConsultancySchema,
   registerStudentSchema,
   resetPasswordSchema,
@@ -18,7 +19,7 @@ import {
 
 const router = Router();
 
-// Public registration (only students & consultancy representatives)
+// Public registration (students, consultancies, & colleges)
 router.post(
   "/register/student",
   validate(registerStudentSchema),
@@ -28,6 +29,11 @@ router.post(
   "/register/consultancy",
   validate(registerConsultancySchema),
   authController.registerConsultancy
+);
+router.post(
+  "/register/college",
+  validate(registerCollegeSchema),
+  authController.registerCollege
 );
 
 // Login endpoints (unified + role-specific portals)

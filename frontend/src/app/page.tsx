@@ -14,8 +14,8 @@ const PORTALS = [
     icon: ShieldCheck,
   },
   {
-    title: "College Admin Portal",
-    description: "Departments, courses, seat inventory, applications, and confirmed admissions.",
+    title: "College Portal",
+    description: "Register your college, set admission dates, manage courses, fees, available seats, and view blocked seats.",
     href: "/college-admin/login",
     icon: Building2,
   },
@@ -86,6 +86,13 @@ export default function HomePage() {
         <div className="mt-8 flex flex-wrap items-center justify-center gap-4 text-sm text-slate-600">
           <Link href="/login" className="font-medium text-blue-600 hover:underline">
             Unified Sign In
+          </Link>
+          <span>&bull;</span>
+          <Link
+            href="/register/college"
+            className="font-medium text-blue-600 hover:underline"
+          >
+            Register Your College
           </Link>
           <span>&bull;</span>
           <Link
