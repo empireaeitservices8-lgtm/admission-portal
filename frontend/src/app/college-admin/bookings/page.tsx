@@ -1,154 +1,161 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { CollegeAdminShell } from "@/components/dashboards/CollegeAdminShell";
+import { DataTable, PageHeader, StatusBadge, useToast } from "@/components/ui";
 import {
-  ConfirmDialog,
-  DataTable,
-  PageHeader,
-  StatusBadge,
-  useToast,
-} from "@/components/ui";
-import { useAuth } from "@/lib/auth-context";
-import { INITIAL_BOOKINGS, type BookingRecord } from "@/lib/mock-admin-data";
+  ApiClientError,
+  collegesApi,
+  type BlockedSeatItem,
+} from "@/lib/api-client";
 
-export default function CollegeAdminBookingsPage() {
-  const { user } = useAuth();
+type FilterTab = "ALL" | "ACTIVE" | "CONVERTED" | "EXPIRED" | "RELEASED";
+
+function formatDateTime(iso: string) {
+  return new Date(iso).toLocaleString("en-IN", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+export default function CollegeBlockedSeatsPage() {
   const { showToast } = useToast();
-  const collegeId = user?.college?.id ?? "col_1";
+  const [blockedSeats, setBlockedSeats] = useState<BlockedSeatItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [tab, setTab] = useState<FilterTab>("ALL");
 
-  const [bookings, setBookings] = useState<BookingRecord[]>(
-    INITIAL_BOOKINGS.filter((b) => b.collegeId === collegeId)
-  );
-  const [tab, setTab] = useState<"requests" | "confirmed">("requests");
-  const [actionTarget, setActionTarget] = useState<{
-    booking: BookingRecord;
-    nextStatus: "CONFIRMED" | "CANCELLED";
-  } | null>(null);
-
-  function handleConfirm() {
-    if (!actionTarget) return;
-    setBookings((prev) =>
-      prev.map((b) =>
-        b.id === actionTarget.booking.id
-          ? { ...b, status: actionTarget.nextStatus }
-          : b
-      )
-    );
-    showToast({
-      type: "success",
-      title: `Booking ${actionTarget.nextStatus.toLowerCase()}`,
-      message: actionTarget.booking.bookingCode,
-    });
-    setActionTarget(null);
-  }
+  useEffect(() => {
+    let active = true;
+    async function load() {
+      try {
+        const res = await collegesApi.listMyBlockedSeats();
+        if (active) setBlockedSeats(res.data);
+      } catch (err) {
+        if (active) {
+          showToast({
+            type: "error",
+            title: "Failed to load blocked seats",
+            message: err instanceof ApiClientError ? err.message : undefined,
+          });
+        }
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
+    void load();
+    return () => {
+      active = false;
+    };
+  }, [showToast]);
 
   const visible =
-    tab === "requests"
-      ? bookings.filter((b) => b.status === "PENDING_PAYMENT")
-      : bookings.filter((b) => b.status === "CONFIRMED");
+    tab === "ALL"
+      ? blockedSeats
+      : blockedSeats.filter((item) => item.status === tab);
 
   return (
     <CollegeAdminShell>
       <PageHeader
-        title="Booking Requests & Confirmed Admissions"
-        description="Approve or reject pending seat booking requests and review confirmed admissions."
+        title="Blocked Seats"
+        description="View students and consultancies who have blocked seats in your college courses. Seat-blocking payments are handled directly by the platform."
         breadcrumbs={[
-          { label: "College Admin", href: "/college-admin" },
-          { label: "Bookings" },
+          { label: "College Portal", href: "/college-admin" },
+          { label: "Blocked Seats" },
         ]}
       />
 
-      <div className="mb-5 flex gap-2 border-b border-slate-200 pb-3">
-        <button
-          type="button"
-          onClick={() => setTab("requests")}
-          className={`rounded-lg px-3.5 py-2 text-sm font-medium ${
-            tab === "requests"
-              ? "bg-blue-600 text-white"
-              : "bg-white text-slate-600 hover:bg-slate-100"
-          }`}
-        >
-          Booking Requests
-        </button>
-        <button
-          type="button"
-          onClick={() => setTab("confirmed")}
-          className={`rounded-lg px-3.5 py-2 text-sm font-medium ${
-            tab === "confirmed"
-              ? "bg-blue-600 text-white"
-              : "bg-white text-slate-600 hover:bg-slate-100"
-          }`}
-        >
-          Confirmed Admissions
-        </button>
+      <div className="mb-5 flex flex-wrap gap-2 border-b border-slate-200 pb-3">
+        {(["ALL", "ACTIVE", "CONVERTED", "EXPIRED", "RELEASED"] as FilterTab[]).map(
+          (status) => (
+            <button
+              key={status}
+              type="button"
+              onClick={() => setTab(status)}
+              className={`rounded-lg px-3.5 py-2 text-xs font-medium ${
+                tab === status
+                  ? "bg-blue-600 text-white"
+                  : "bg-white text-slate-600 hover:bg-slate-100"
+              }`}
+            >
+              {status === "ALL" ? `All (${blockedSeats.length})` : status}
+            </button>
+          )
+        )}
       </div>
 
       <DataTable
         data={visible}
         rowKey={(r) => r.id}
+        loading={loading}
+        emptyTitle="No blocked seats found"
+        emptyDescription="Seats blocked by students or consultancies will appear here."
         columns={[
-          { key: "code", header: "Booking Code", render: (r) => r.bookingCode },
-          { key: "student", header: "Student", render: (r) => r.studentName },
-          { key: "course", header: "Course", render: (r) => r.courseName },
-          { key: "quota", header: "Quota", render: (r) => r.quotaType },
           {
-            key: "amount",
-            header: "Fee",
-            render: (r) => `INR ${r.amount.toLocaleString("en-IN")}`,
+            key: "student",
+            header: "Student",
+            render: (r) => (
+              <div>
+                <p className="font-medium text-slate-900">{r.student.fullName}</p>
+                <p className="text-xs text-slate-500">
+                  {r.student.email}
+                  {r.student.phone ? ` • ${r.student.phone}` : ""}
+                </p>
+              </div>
+            ),
+          },
+          {
+            key: "course",
+            header: "Course",
+            render: (r) => (
+              <div>
+                <p className="font-medium text-slate-900">{r.course.name}</p>
+                <p className="text-xs text-slate-500">
+                  {r.course.code} &bull; Tuition: INR{" "}
+                  {Number(r.course.tuitionFee).toLocaleString("en-IN")}
+                </p>
+              </div>
+            ),
+          },
+          {
+            key: "quota",
+            header: "Quota & Seats Left",
+            render: (r) => (
+              <div>
+                <StatusBadge status={r.quota.quotaType} variant="info" />
+                <p className="mt-1 text-xs text-slate-500">
+                  {r.quota.availableSeats} / {r.quota.totalSeats} left ({r.quota.academicYear})
+                </p>
+              </div>
+            ),
+          },
+          {
+            key: "consultancy",
+            header: "Blocked Via",
+            render: (r) =>
+              r.consultancy
+                ? `${r.consultancy.name} (${r.consultancy.code})`
+                : "Direct Student",
+          },
+          {
+            key: "blockedAt",
+            header: "Blocked On",
+            render: (r) => formatDateTime(r.createdAt),
+          },
+          {
+            key: "expiresAt",
+            header: "Hold Expires",
+            render: (r) => formatDateTime(r.expiresAt),
           },
           {
             key: "status",
             header: "Status",
             render: (r) => <StatusBadge status={r.status} />,
           },
-          ...(tab === "requests"
-            ? [
-                {
-                  key: "actions",
-                  header: "Actions",
-                  render: (r: BookingRecord) => (
-                    <div className="flex gap-3">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setActionTarget({ booking: r, nextStatus: "CONFIRMED" })
-                        }
-                        className="text-xs font-medium text-emerald-600 hover:underline"
-                      >
-                        Approve
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setActionTarget({ booking: r, nextStatus: "CANCELLED" })
-                        }
-                        className="text-xs font-medium text-rose-600 hover:underline"
-                      >
-                        Reject
-                      </button>
-                    </div>
-                  ),
-                },
-              ]
-            : []),
         ]}
-      />
-
-      <ConfirmDialog
-        open={Boolean(actionTarget)}
-        title={
-          actionTarget?.nextStatus === "CONFIRMED"
-            ? "Approve Seat Booking"
-            : "Reject Seat Booking"
-        }
-        description={`Confirm action on booking ${actionTarget?.booking.bookingCode ?? ""}?`}
-        confirmLabel={actionTarget?.nextStatus === "CONFIRMED" ? "Approve" : "Reject"}
-        variant={actionTarget?.nextStatus === "CONFIRMED" ? "primary" : "danger"}
-        onConfirm={handleConfirm}
-        onCancel={() => setActionTarget(null)}
       />
     </CollegeAdminShell>
   );
 }
-

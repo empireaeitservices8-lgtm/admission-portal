@@ -38,7 +38,7 @@
     "@types/express": "^5.0.6",
     "@types/jsonwebtoken": "^9.0.10",
     "@types/node": "^26.6.11",
-    "prisma": "^8.0.0-rc.40",
+    "prisma": "^7.10.1",
     "tsx": "^4.23.15",
     "typescript": "^5.8.3"
   }

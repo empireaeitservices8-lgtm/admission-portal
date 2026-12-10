@@ -124,6 +124,24 @@ export async function getCollegeById(actor: AuthenticatedUser, id: string) {
     throw new AppError("College not found", 404, "COLLEGE_NOT_FOUND");
   }
 
+  // Hide courses whose seats are fully exhausted from non-admin/non-college views
+  const isManager =
+    actor.role === UserRole.SUPER_ADMIN || actor.role === UserRole.COLLEGE_ADMIN;
+  if (!isManager) {
+    return {
+      ...college,
+      courses: college.courses.filter((course) => {
+        if (!course.isActive) return false;
+        if (course.seatQuotas.length === 0) return false;
+        const totalAvailable = course.seatQuotas.reduce(
+          (sum, q) => sum + q.availableSeats,
+          0
+        );
+        return totalAvailable > 0;
+      }),
+    };
+  }
+
   return college;
 }
 
@@ -186,6 +204,13 @@ export async function createCollege(
         adminUser: { select: { id: true, fullName: true, email: true } },
       },
     });
+
+    if (input.isActive !== undefined && college.adminUserId) {
+      await tx.user.update({
+        where: { id: college.adminUserId },
+        data: { isActive: input.isActive },
+      });
+    }
 
     if (input.departments && input.departments.length > 0) {
       await tx.department.createMany({
@@ -298,6 +323,13 @@ export async function updateCollege(
         adminUser: { select: { id: true, fullName: true, email: true } },
       },
     });
+
+    if (input.isActive !== undefined && college.adminUserId) {
+      await tx.user.update({
+        where: { id: college.adminUserId },
+        data: { isActive: input.isActive },
+      });
+    }
 
     if (input.departments && input.departments.length > 0) {
       const existingDepts = input.departments.filter((d) => Boolean(d.id));
@@ -559,5 +591,178 @@ export async function deleteAllColleges(actor: AuthenticatedUser) {
   });
 
   return { deletedCount: result.count };
+}
+
+export async function getMyCollege(actor: AuthenticatedUser) {
+  const collegeId = actor.collegeIds[0];
+  if (!collegeId) {
+    throw new AppError("No college linked to this account", 404, "COLLEGE_NOT_FOUND");
+  }
+  return getCollegeById(actor, collegeId);
+}
+
+export async function updateMyCollege(
+  actor: AuthenticatedUser,
+  input: {
+    name?: string;
+    city?: string;
+    state?: string;
+    country?: string;
+    accreditation?: string | null;
+    website?: string | null;
+    admissionStartDate?: string | null;
+    admissionEndDate?: string | null;
+  }
+) {
+  const collegeId = actor.collegeIds[0];
+  if (!collegeId) {
+    throw new AppError("No college linked to this account", 404, "COLLEGE_NOT_FOUND");
+  }
+
+  const updated = await prisma.college.update({
+    where: { id: collegeId },
+    data: {
+      ...(input.name !== undefined ? { name: input.name } : {}),
+      ...(input.city !== undefined ? { city: input.city } : {}),
+      ...(input.state !== undefined ? { state: input.state } : {}),
+      ...(input.country !== undefined ? { country: input.country } : {}),
+      ...(input.accreditation !== undefined
+        ? { accreditation: input.accreditation || null }
+        : {}),
+      ...(input.website !== undefined ? { website: input.website || null } : {}),
+      ...(input.admissionStartDate !== undefined
+        ? {
+            admissionStartDate: input.admissionStartDate
+              ? new Date(input.admissionStartDate)
+              : null,
+          }
+        : {}),
+      ...(input.admissionEndDate !== undefined
+        ? {
+            admissionEndDate: input.admissionEndDate
+              ? new Date(input.admissionEndDate)
+              : null,
+          }
+        : {}),
+    },
+  });
+
+  await prisma.auditLog.create({
+    data: {
+      actorUserId: actor.id,
+      action: "COLLEGE_SELF_UPDATED",
+      entityType: "College",
+      entityId: collegeId,
+    },
+  });
+
+  return updated;
+}
+
+export async function getMyBlockedSeats(actor: AuthenticatedUser) {
+  if (actor.collegeIds.length === 0) {
+    return [];
+  }
+
+  const holds = await prisma.seatHold.findMany({
+    where: {
+      seatQuota: {
+        course: {
+          collegeId: { in: actor.collegeIds },
+        },
+      },
+    },
+    include: {
+      student: {
+        include: {
+          user: {
+            select: { id: true, fullName: true, email: true, phone: true },
+          },
+        },
+      },
+      consultancy: {
+        select: { id: true, name: true, code: true },
+      },
+      seatQuota: {
+        select: {
+          id: true,
+          academicYear: true,
+          quotaType: true,
+          totalSeats: true,
+          availableSeats: true,
+          course: {
+            select: { id: true, name: true, code: true, tuitionFee: true },
+          },
+        },
+      },
+    },
+    orderBy: { createdAt: "desc" },
+  });
+
+  return holds.map((h) => ({
+    id: h.id,
+    status: h.status,
+    expiresAt: h.expiresAt,
+    createdAt: h.createdAt,
+    student: {
+      id: h.student.id,
+      fullName: h.student.user.fullName,
+      email: h.student.user.email,
+      phone: h.student.user.phone,
+    },
+    consultancy: h.consultancy,
+    course: {
+      id: h.seatQuota.course.id,
+      name: h.seatQuota.course.name,
+      code: h.seatQuota.course.code,
+      tuitionFee: h.seatQuota.course.tuitionFee,
+    },
+    quota: {
+      id: h.seatQuota.id,
+      academicYear: h.seatQuota.academicYear,
+      quotaType: h.seatQuota.quotaType,
+      totalSeats: h.seatQuota.totalSeats,
+      availableSeats: h.seatQuota.availableSeats,
+    },
+  }));
+}
+
+export async function approveCollege(
+  actor: AuthenticatedUser,
+  collegeId: string,
+  input: { approved: boolean; reason?: string }
+) {
+  const existing = await prisma.college.findUnique({ where: { id: collegeId } });
+  if (!existing) {
+    throw new AppError("College not found", 404, "COLLEGE_NOT_FOUND");
+  }
+
+  const updated = await prisma.$transaction(async (tx) => {
+    const college = await tx.college.update({
+      where: { id: collegeId },
+      data: { isActive: input.approved },
+    });
+
+    if (college.adminUserId) {
+      await tx.user.update({
+        where: { id: college.adminUserId },
+        data: { isActive: input.approved },
+      });
+    }
+
+    await tx.auditLog.create({
+      data: {
+        actorUserId: actor.id,
+        action: input.approved ? "COLLEGE_APPROVED" : "COLLEGE_REJECTED",
+        entityType: "College",
+        entityId: collegeId,
+        metadata: input.reason ? { reason: input.reason } : undefined,
+      },
+    });
+
+    return college;
+  });
+
+  return updated;
 }
 

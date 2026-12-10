@@ -29,8 +29,8 @@ export const createCourseSchema = z.object({
     degreeType: z.string().trim().min(2).max(50),
     durationYears: z.coerce.number().int().min(1).max(6),
     intakeCapacity: z.coerce.number().int().min(1).max(2000),
-    tuitionFee: z.coerce.number().positive(),
-    bookingFee: z.coerce.number().positive(),
+    tuitionFee: z.coerce.number().min(0),
+    bookingFee: z.coerce.number().min(0).default(0),
   }),
 });
 
@@ -59,8 +59,8 @@ export const updateCourseSchema = z.object({
     degreeType: z.string().trim().min(2).max(50).optional(),
     durationYears: z.coerce.number().int().min(1).max(6).optional(),
     intakeCapacity: z.coerce.number().int().min(1).max(2000).optional(),
-    tuitionFee: z.coerce.number().positive().optional(),
-    bookingFee: z.coerce.number().positive().optional(),
+    tuitionFee: z.coerce.number().min(0).optional(),
+    bookingFee: z.coerce.number().min(0).optional(),
     isActive: z.boolean().optional(),
   }),
 });

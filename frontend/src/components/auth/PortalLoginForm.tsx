@@ -13,11 +13,13 @@ export function PortalLoginForm({
   title,
   subtitle,
   showConsultancyRegister = false,
+  showCollegeRegister = false,
 }: {
   portal: "unified" | "super-admin" | "college-admin" | "consultancy" | "staff";
   title: string;
   subtitle: string;
   showConsultancyRegister?: boolean;
+  showCollegeRegister?: boolean;
 }) {
   const { login } = useAuth();
   const router = useRouter();
@@ -120,6 +122,18 @@ export function PortalLoginForm({
               className="font-medium text-blue-600 hover:text-blue-700"
             >
               Submit consultancy registration
+            </Link>
+          </div>
+        )}
+
+        {showCollegeRegister && (
+          <div className="mt-6 border-t border-slate-100 pt-4 text-center text-xs text-slate-500">
+            New college institution?{" "}
+            <Link
+              href="/register/college"
+              className="font-medium text-blue-600 hover:text-blue-700"
+            >
+              Register your college
             </Link>
           </div>
         )}

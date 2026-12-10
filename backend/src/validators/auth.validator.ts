@@ -49,6 +49,29 @@ export const registerConsultancySchema = z.object({
   }),
 });
 
+export const registerCollegeSchema = z.object({
+  body: z.object({
+    fullName: z.string().trim().min(2).max(150),
+    email: z.string().trim().email().toLowerCase(),
+    phone: z.string().trim().min(7).max(20),
+    password: passwordRules,
+    collegeName: z.string().trim().min(2).max(200),
+    collegeCode: z
+      .string()
+      .trim()
+      .min(2)
+      .max(50)
+      .regex(/^[A-Z0-9_-]+$/i, "Code must be alphanumeric with _ or -")
+      .optional()
+      .or(z.literal("")),
+    city: z.string().trim().min(2).max(100),
+    state: z.string().trim().min(2).max(100),
+    country: z.string().trim().min(2).max(100).default("India"),
+    accreditation: z.string().trim().max(100).optional(),
+    website: z.string().trim().max(255).optional(),
+  }),
+});
+
 export const loginSchema = z.object({
   body: z.object({
     email: z.string().trim().email().toLowerCase(),

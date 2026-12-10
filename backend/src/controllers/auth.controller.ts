@@ -13,6 +13,11 @@ export async function registerConsultancy(req: Request, res: Response): Promise<
   sendCreated(res, result, result.message);
 }
 
+export async function registerCollege(req: Request, res: Response): Promise<void> {
+  const result = await authService.registerCollege(req.body);
+  sendCreated(res, result, result.message);
+}
+
 export async function login(req: Request, res: Response): Promise<void> {
   const result = await authService.login(req.body);
   sendSuccess(res, result, "Login successful");

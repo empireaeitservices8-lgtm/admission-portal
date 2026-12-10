@@ -4,10 +4,12 @@ import * as collegeController from "../controllers/college.controller";
 import { authenticate, authorize } from "../middlewares/auth.middleware";
 import { validate } from "../middlewares/validate.middleware";
 import {
+  approveCollegeSchema,
   createCollegeSchema,
   importCollegesSchema,
   listCollegesQuerySchema,
   updateCollegeSchema,
+  updateMyCollegeSchema,
 } from "../validators/college.validator";
 
 const router = Router();
@@ -18,6 +20,25 @@ router.get(
   "/",
   validate(listCollegesQuerySchema),
   collegeController.listColleges
+);
+
+router.get(
+  "/me",
+  authorize(UserRole.COLLEGE_ADMIN),
+  collegeController.getMyCollege
+);
+
+router.patch(
+  "/me",
+  authorize(UserRole.COLLEGE_ADMIN),
+  validate(updateMyCollegeSchema),
+  collegeController.updateMyCollege
+);
+
+router.get(
+  "/me/blocked-seats",
+  authorize(UserRole.COLLEGE_ADMIN),
+  collegeController.getMyBlockedSeats
 );
 
 router.get("/:id", collegeController.getCollegeById);
@@ -34,6 +55,13 @@ router.post(
   authorize(UserRole.SUPER_ADMIN),
   validate(importCollegesSchema),
   collegeController.importColleges
+);
+
+router.patch(
+  "/:id/approval",
+  authorize(UserRole.SUPER_ADMIN),
+  validate(approveCollegeSchema),
+  collegeController.approveCollege
 );
 
 router.patch(
