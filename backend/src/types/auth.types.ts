@@ -2,7 +2,7 @@ import type { UserRole } from "@prisma/client";
 
 export interface JwtAccessPayload {
   sub: string;
-  email: string;
+  email: string | null;
   role: UserRole;
   jti: string;
   type: "access";
@@ -20,7 +20,7 @@ export interface JwtRefreshPayload {
 
 export interface AuthenticatedUser {
   id: string;
-  email: string;
+  email: string | null;
   fullName: string;
   phone: string | null;
   role: UserRole;
