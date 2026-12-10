@@ -16,7 +16,7 @@ export const createDepartmentSchema = z.object({
   body: z.object({
     collegeId: z.string().min(1, "College is required"),
     name: z.string().trim().min(2).max(150),
-    code: z.string().trim().min(2).max(50),
+    code: z.string().trim().min(2).max(50).optional().or(z.literal("")),
   }),
 });
 
@@ -25,7 +25,7 @@ export const createCourseSchema = z.object({
     collegeId: z.string().min(1, "College is required"),
     departmentId: z.string().min(1).optional(),
     name: z.string().trim().min(2).max(200),
-    code: z.string().trim().min(2).max(50),
+    code: z.string().trim().min(2).max(50).optional().or(z.literal("")),
     degreeType: z.string().trim().min(2).max(50),
     durationYears: z.coerce.number().int().min(1).max(6),
     intakeCapacity: z.coerce.number().int().min(1).max(2000),

@@ -73,7 +73,7 @@ export default function CollegeAdminAcademicsPage() {
       await academicsApi.createDepartment({
         collegeId,
         name: deptName.trim(),
-        code: deptCode.trim().toUpperCase(),
+        ...(deptCode.trim() ? { code: deptCode.trim().toUpperCase() } : {}),
       });
       setDeptName("");
       setDeptCode("");
@@ -99,7 +99,7 @@ export default function CollegeAdminAcademicsPage() {
         collegeId,
         departmentId: departmentId || undefined,
         name: courseName.trim(),
-        code: courseCode.trim().toUpperCase(),
+        ...(courseCode.trim() ? { code: courseCode.trim().toUpperCase() } : {}),
         degreeType: degreeType.trim(),
         durationYears: Number(durationYears) || 4,
         intakeCapacity: Number(intakeCapacity) || 60,
@@ -151,11 +151,10 @@ export default function CollegeAdminAcademicsPage() {
               required
             />
             <FormInput
-              label="Code"
-              placeholder="e.g. CSE"
+              label="Code (Optional)"
+              placeholder="Auto-generated if left blank"
               value={deptCode}
               onChange={(e) => setDeptCode(e.target.value)}
-              required
             />
             <button
               type="submit"
@@ -184,11 +183,10 @@ export default function CollegeAdminAcademicsPage() {
               required
             />
             <FormInput
-              label="Course Code"
-              placeholder="e.g. BT-CSE"
+              label="Course Code (Optional)"
+              placeholder="Auto-generated if left blank"
               value={courseCode}
               onChange={(e) => setCourseCode(e.target.value)}
-              required
             />
             <FormSelect
               label="Department (Optional)"
@@ -226,6 +224,7 @@ export default function CollegeAdminAcademicsPage() {
               type="number"
               min={1}
               max={2000}
+              hint="Total sanctioned college seats for this course (seats open for blocking are added under Admission Dates & Seats)."
               value={intakeCapacity}
               onChange={(e) => setIntakeCapacity(e.target.value)}
               required

@@ -99,21 +99,21 @@ export default function CollegeAdminOverviewPage() {
         <StatCard
           label="Available Seats"
           value={loading ? "—" : (overview?.availableSeats ?? 0)}
-          hint={overview ? `of ${overview.totalSeats} total seats` : undefined}
+          subtitle={overview ? `of ${overview.totalSeats} total seats` : undefined}
           icon={Users}
           accent="emerald"
         />
         <StatCard
           label="Active Blocked Seats"
           value={loading ? "—" : activeBlocked.length}
-          hint={`${blockedSeats.length} total records`}
+          subtitle={`${blockedSeats.length} total records`}
           icon={Lock}
           accent="amber"
         />
         <StatCard
           label="Admission Window"
           value={loading ? "—" : windowStatus.label}
-          hint={
+          subtitle={
             college?.admissionStartDate && college?.admissionEndDate
               ? `${formatDate(college.admissionStartDate)} – ${formatDate(college.admissionEndDate)}`
               : "Configure in Admission Dates"

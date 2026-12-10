@@ -25,12 +25,24 @@ export async function listColleges(
   query: {
     search?: string;
     isActive?: boolean;
+    admissionOpen?: boolean;
     page: number;
     limit: number;
   }
 ) {
+  const now = new Date();
+  const requireOpenWindow =
+    query.admissionOpen === true || actor.role === UserRole.STUDENT;
+
   const where: Prisma.CollegeWhereInput = {
     ...(query.isActive !== undefined ? { isActive: query.isActive } : {}),
+    ...(requireOpenWindow
+      ? {
+          isActive: true,
+          admissionStartDate: { lte: now },
+          admissionEndDate: { gte: now },
+        }
+      : {}),
     ...(query.search
       ? {
           OR: [

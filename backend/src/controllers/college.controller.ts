@@ -8,10 +8,13 @@ export async function listColleges(req: Request, res: Response): Promise<void> {
   const search = req.query.search as string | undefined;
   const isActive =
     typeof req.query.isActive === "boolean" ? req.query.isActive : undefined;
+  const admissionOpen =
+    typeof req.query.admissionOpen === "boolean" ? req.query.admissionOpen : undefined;
 
   const { items, total } = await collegeService.listColleges(req.user!, {
     search,
     isActive,
+    admissionOpen,
     page,
     limit,
   });

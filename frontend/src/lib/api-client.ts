@@ -577,7 +577,7 @@ export const academicsApi = {
       `/academics/departments?${query.toString()}`
     );
   },
-  createDepartment: (body: { collegeId: string; name: string; code: string }) =>
+  createDepartment: (body: { collegeId: string; name: string; code?: string }) =>
     apiRequest<ApiResponse<DepartmentItem>>("/academics/departments", {
       method: "POST",
       body: JSON.stringify(body),
@@ -598,7 +598,7 @@ export const academicsApi = {
     collegeId: string;
     departmentId?: string;
     name: string;
-    code: string;
+    code?: string;
     degreeType: string;
     durationYears: number;
     intakeCapacity: number;
