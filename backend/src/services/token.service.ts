@@ -25,7 +25,7 @@ function parseDurationToMs(duration: string): number {
 
 export function signAccessToken(user: {
   id: string;
-  email: string;
+  email: string | null;
   role: UserRole;
 }): { token: string; jti: string; expiresIn: string } {
   const jti = crypto.randomUUID();
@@ -88,7 +88,7 @@ export function verifyRefreshToken(token: string): JwtRefreshPayload {
 
 export async function issueTokenPair(user: {
   id: string;
-  email: string;
+  email: string | null;
   role: UserRole;
 }) {
   const access = signAccessToken(user);

@@ -17,7 +17,8 @@ const OTP_KEY_PREFIX = "auth:student:otp:";
 const memoryOtpStore = new Map<string, OtpRecord>();
 
 function generateSixDigitOtp(): string {
-  return String(crypto.randomInt(100000, 1000000));
+  // Temporary fixed OTP for testing; restore crypto.randomInt(100000, 1000000) when SMS/email delivery is enabled
+  return "123456";
 }
 
 async function readOtpRecord(key: string): Promise<OtpRecord | null> {

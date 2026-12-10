@@ -17,9 +17,20 @@ import {
   rotateRefreshToken,
 } from "./token.service";
 
+function normalizePhone(phone: string): string {
+  return phone.replace(/[\s()-]/g, "").trim();
+}
+
+function buildStudentOtpKey(input: { email?: string; phone?: string }): string {
+  if (input.email) {
+    return `email:${input.email.trim().toLowerCase()}`;
+  }
+  return `phone:${normalizePhone(input.phone ?? "")}`;
+}
+
 function sanitizeUser(user: {
   id: string;
-  email: string;
+  email: string | null;
   phone: string | null;
   fullName: string;
   role: UserRole;
@@ -35,7 +46,12 @@ function sanitizeUser(user: {
     isActive: boolean;
     consultancy: { id: string; name: string; code: string; isActive: boolean };
   }>;
-  studentProfile?: { id: string } | null;
+  studentProfile?: {
+    id: string;
+    state?: string | null;
+    district?: string | null;
+    preferredCourse?: string | null;
+  } | null;
 }) {
   return {
     id: user.id,
@@ -52,14 +68,21 @@ function sanitizeUser(user: {
     consultancy: user.consultancyStaff?.[0]?.consultancy ?? null,
     designation: user.consultancyStaff?.[0]?.designation ?? null,
     studentId: user.studentProfile?.id ?? null,
+    state: user.studentProfile?.state ?? null,
+    district: user.studentProfile?.district ?? null,
+    preferredCourse: user.studentProfile?.preferredCourse ?? null,
   };
 }
 
 export async function registerStudent(input: {
   fullName: string;
-  email: string;
+  email?: string;
   phone?: string;
-  password: string;
+  password?: string;
+  state?: string;
+  district?: string;
+  preferredCourse?: string;
+  termsAccepted?: boolean;
   dateOfBirth?: string;
   gender?: string;
   category?: string;
@@ -67,29 +90,48 @@ export async function registerStudent(input: {
   guardianPhone?: string;
   address?: string;
 }) {
-  const existingEmail = await prisma.user.findUnique({
-    where: { email: input.email },
-  });
-  if (existingEmail) {
-    throw new AppError("Email is already registered", 409, "EMAIL_EXISTS");
+  const email = input.email?.trim().toLowerCase() || undefined;
+  const phone = input.phone ? normalizePhone(input.phone) : undefined;
+
+  if (!phone && (!email || !input.password)) {
+    throw new AppError(
+      "Phone number (or email and password) is required",
+      400,
+      "MISSING_CREDENTIALS"
+    );
   }
 
-  if (input.phone) {
-    const existingPhone = await prisma.user.findUnique({
-      where: { phone: input.phone },
+  if (email) {
+    const existingEmail = await prisma.user.findUnique({
+      where: { email },
+    });
+    if (existingEmail) {
+      throw new AppError("Email is already registered", 409, "EMAIL_EXISTS");
+    }
+  }
+
+  if (phone) {
+    const rawPhone = input.phone?.trim();
+    const existingPhone = await prisma.user.findFirst({
+      where: {
+        OR: [
+          { phone },
+          ...(rawPhone && rawPhone !== phone ? [{ phone: rawPhone }] : []),
+        ],
+      },
     });
     if (existingPhone) {
       throw new AppError("Phone number is already registered", 409, "PHONE_EXISTS");
     }
   }
 
-  const passwordHash = await hashPassword(input.password);
+  const passwordHash = input.password ? await hashPassword(input.password) : null;
 
   const user = await prisma.$transaction(async (tx) => {
     const createdUser = await tx.user.create({
       data: {
-        email: input.email,
-        phone: input.phone ?? null,
+        email: email ?? null,
+        phone: phone ?? null,
         passwordHash,
         fullName: input.fullName,
         role: UserRole.STUDENT,
@@ -100,6 +142,10 @@ export async function registerStudent(input: {
     await tx.student.create({
       data: {
         userId: createdUser.id,
+        state: input.state ?? null,
+        district: input.district ?? null,
+        preferredCourse: input.preferredCourse ?? null,
+        termsAcceptedAt: input.termsAccepted ? new Date() : null,
         dateOfBirth: input.dateOfBirth ? new Date(input.dateOfBirth) : null,
         gender: input.gender ?? null,
         category: input.category ?? null,
@@ -386,7 +432,7 @@ export async function login(
     },
   });
 
-  if (!user) {
+  if (!user || !user.passwordHash) {
     throw new AppError("Invalid email or password", 401, "INVALID_CREDENTIALS");
   }
 
@@ -484,32 +530,39 @@ export async function requestStudentOtpLogin(input: {
   email?: string;
   phone?: string;
 }) {
+  const normalizedPhone = input.phone ? normalizePhone(input.phone) : undefined;
   const user = await prisma.user.findFirst({
     where: {
       role: UserRole.STUDENT,
-      ...(input.email ? { email: input.email } : { phone: input.phone }),
+      ...(input.email
+        ? { email: input.email }
+        : {
+            OR: [
+              { phone: normalizedPhone },
+              ...(input.phone && input.phone !== normalizedPhone ? [{ phone: input.phone }] : []),
+            ],
+          }),
     },
   });
 
-  if (!user) {
-    throw new AppError("Student account not found", 404, "STUDENT_NOT_FOUND");
-  }
-
-  if (!user.isActive) {
+  if (user && !user.isActive) {
     throw new AppError("Your account has been deactivated", 403, "ACCOUNT_INACTIVE");
   }
 
-  const { otp, expiresInSeconds } = await issueStudentOtp(user.id);
+  const otpKey = buildStudentOtpKey(input);
+  const { otp, expiresInSeconds } = await issueStudentOtp(otpKey);
 
-  await prisma.auditLog.create({
-    data: {
-      actorUserId: user.id,
-      action: "STUDENT_OTP_REQUESTED",
-      entityType: "User",
-      entityId: user.id,
-      metadata: { channel: input.email ? "EMAIL" : "SMS" },
-    },
-  });
+  if (user) {
+    await prisma.auditLog.create({
+      data: {
+        actorUserId: user.id,
+        action: "STUDENT_OTP_REQUESTED",
+        entityType: "User",
+        entityId: user.id,
+        metadata: { channel: input.email ? "EMAIL" : "SMS" },
+      },
+    });
+  }
 
   return {
     message: "OTP sent successfully",
@@ -523,10 +576,31 @@ export async function verifyStudentOtpLogin(input: {
   phone?: string;
   otp: string;
 }) {
+  const otpKey = buildStudentOtpKey(input);
+  const verification = await verifyStudentOtp(otpKey, input.otp);
+  if (!verification.valid) {
+    if (verification.reason === "TOO_MANY_ATTEMPTS") {
+      throw new AppError(
+        "Too many failed OTP attempts. Please request a new OTP.",
+        429,
+        "OTP_ATTEMPTS_EXCEEDED"
+      );
+    }
+    throw new AppError("Invalid or expired OTP", 401, "INVALID_OTP");
+  }
+
+  const normalizedPhone = input.phone ? normalizePhone(input.phone) : undefined;
   const user = await prisma.user.findFirst({
     where: {
       role: UserRole.STUDENT,
-      ...(input.email ? { email: input.email } : { phone: input.phone }),
+      ...(input.email
+        ? { email: input.email }
+        : {
+            OR: [
+              { phone: normalizedPhone },
+              ...(input.phone && input.phone !== normalizedPhone ? [{ phone: input.phone }] : []),
+            ],
+          }),
     },
     include: {
       managedColleges: { select: { id: true, name: true, code: true, isActive: true } },
@@ -542,23 +616,11 @@ export async function verifyStudentOtpLogin(input: {
   });
 
   if (!user) {
-    throw new AppError("Student account not found", 404, "STUDENT_NOT_FOUND");
+    throw new AppError("User not found", 404, "USER_NOT_FOUND");
   }
 
   if (!user.isActive) {
     throw new AppError("Your account has been deactivated", 403, "ACCOUNT_INACTIVE");
-  }
-
-  const verification = await verifyStudentOtp(user.id, input.otp);
-  if (!verification.valid) {
-    if (verification.reason === "TOO_MANY_ATTEMPTS") {
-      throw new AppError(
-        "Too many failed OTP attempts. Please request a new OTP.",
-        429,
-        "OTP_ATTEMPTS_EXCEEDED"
-      );
-    }
-    throw new AppError("Invalid or expired OTP", 401, "INVALID_OTP");
   }
 
   const updatedUser = await prisma.user.update({
@@ -741,6 +803,10 @@ export async function changePassword(
     throw new AppError("User not found", 404, "USER_NOT_FOUND");
   }
 
+  if (!user.passwordHash) {
+    throw new AppError("Password login is not configured for this account", 400, "PASSWORD_NOT_SET");
+  }
+
   const matches = await verifyPassword(input.currentPassword, user.passwordHash);
   if (!matches) {
     throw new AppError("Current password is incorrect", 400, "INVALID_CURRENT_PASSWORD");
@@ -782,7 +848,9 @@ export async function getCurrentUser(userId: string) {
         },
         take: 1,
       },
-      studentProfile: { select: { id: true } },
+      studentProfile: {
+        select: { id: true, state: true, district: true, preferredCourse: true },
+      },
     },
   });
 
@@ -795,22 +863,71 @@ export async function getCurrentUser(userId: string) {
 
 export async function updateProfile(
   userId: string,
-  input: { fullName?: string; phone?: string | null }
+  input: {
+    fullName?: string;
+    phone?: string | null;
+    email?: string | null;
+    state?: string | null;
+    district?: string | null;
+    preferredCourse?: string | null;
+  }
 ) {
-  if (input.phone) {
+  const normalizedPhone =
+    input.phone === undefined
+      ? undefined
+      : input.phone === null
+        ? null
+        : normalizePhone(input.phone);
+
+  if (normalizedPhone) {
     const existing = await prisma.user.findFirst({
-      where: { phone: input.phone, NOT: { id: userId } },
+      where: { phone: normalizedPhone, NOT: { id: userId } },
     });
     if (existing) {
       throw new AppError("Phone number is already in use", 409, "PHONE_EXISTS");
     }
   }
 
+  const normalizedEmail =
+    input.email === undefined
+      ? undefined
+      : input.email === null
+        ? null
+        : input.email.trim().toLowerCase();
+
+  if (normalizedEmail) {
+    const existingEmail = await prisma.user.findFirst({
+      where: { email: normalizedEmail, NOT: { id: userId } },
+    });
+    if (existingEmail) {
+      throw new AppError("Email is already in use", 409, "EMAIL_EXISTS");
+    }
+  }
+
+  const hasStudentFields =
+    input.state !== undefined ||
+    input.district !== undefined ||
+    input.preferredCourse !== undefined;
+
   const updated = await prisma.user.update({
     where: { id: userId },
     data: {
       ...(input.fullName !== undefined ? { fullName: input.fullName } : {}),
-      ...(input.phone !== undefined ? { phone: input.phone } : {}),
+      ...(normalizedPhone !== undefined ? { phone: normalizedPhone } : {}),
+      ...(normalizedEmail !== undefined ? { email: normalizedEmail } : {}),
+      ...(hasStudentFields
+        ? {
+            studentProfile: {
+              update: {
+                ...(input.state !== undefined ? { state: input.state } : {}),
+                ...(input.district !== undefined ? { district: input.district } : {}),
+                ...(input.preferredCourse !== undefined
+                  ? { preferredCourse: input.preferredCourse }
+                  : {}),
+              },
+            },
+          }
+        : {}),
     },
     include: {
       managedColleges: { select: { id: true, name: true, code: true, isActive: true } },
@@ -821,7 +938,9 @@ export async function updateProfile(
         },
         take: 1,
       },
-      studentProfile: { select: { id: true } },
+      studentProfile: {
+        select: { id: true, state: true, district: true, preferredCourse: true },
+      },
     },
   });
 

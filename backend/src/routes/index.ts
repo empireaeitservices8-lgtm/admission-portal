@@ -20,4 +20,3 @@ router.use("/reports", reportRoutes);
 router.use("/bookings", bookingRoutes);
 
 export default router;
-

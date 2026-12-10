@@ -109,9 +109,9 @@ model Role {
 
 model User {
   id            String    @id @default(cuid())
-  email         String    @unique @db.VarChar(191)
+  email         String?   @unique @db.VarChar(191)
   phone         String?   @unique @db.VarChar(20)
-  passwordHash  String    @db.VarChar(255)
+  passwordHash  String?   @db.VarChar(255)
   fullName      String    @db.VarChar(150)
   role          UserRole  @default(STUDENT)
   isActive      Boolean   @default(true)
@@ -236,8 +236,12 @@ model Student {
   category      String?   @db.VarChar(50)
   guardianName  String?   @db.VarChar(150)
   guardianPhone String?   @db.VarChar(20)
-  address       String?   @db.Text
-  academicScore Decimal?  @db.Decimal(5, 2)
+  address         String?   @db.Text
+  state           String?   @db.VarChar(100)
+  district        String?   @db.VarChar(100)
+  preferredCourse String?   @db.VarChar(150)
+  termsAcceptedAt DateTime?
+  academicScore   Decimal?  @db.Decimal(5, 2)
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
 
