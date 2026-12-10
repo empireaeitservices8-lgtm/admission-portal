@@ -248,8 +248,9 @@ export async function updateCollege(
     website?: string;
     isActive?: boolean;
     adminUserId?: string | null;
-    departments?: Array<{ name: string; code: string }>;
+    departments?: Array<{ id?: string; name: string; code: string }>;
     courses?: Array<{
+      id?: string;
       name: string;
       code?: string;
       degreeType: string;
@@ -257,6 +258,7 @@ export async function updateCollege(
       intakeCapacity: number;
       tuitionFee: number;
       bookingFee: number;
+      isActive?: boolean;
     }>;
   }
 ) {
@@ -298,31 +300,64 @@ export async function updateCollege(
     });
 
     if (input.departments && input.departments.length > 0) {
-      await tx.department.createMany({
-        data: input.departments.map((d) => ({
-          collegeId: id,
-          name: d.name.trim(),
-          code: d.code.trim().toUpperCase(),
-        })),
-        skipDuplicates: true,
-      });
+      const existingDepts = input.departments.filter((d) => Boolean(d.id));
+      const newDepts = input.departments.filter((d) => !d.id);
+
+      for (const d of existingDepts) {
+        await tx.department.update({
+          where: { id: d.id! },
+          data: { name: d.name.trim(), code: d.code.trim().toUpperCase() },
+        });
+      }
+      if (newDepts.length > 0) {
+        await tx.department.createMany({
+          data: newDepts.map((d) => ({
+            collegeId: id,
+            name: d.name.trim(),
+            code: d.code.trim().toUpperCase(),
+          })),
+          skipDuplicates: true,
+        });
+      }
     }
 
     if (input.courses && input.courses.length > 0) {
-      await tx.course.createMany({
-        data: input.courses.map((c, idx) => ({
-          collegeId: id,
-          name: c.name.trim(),
-          code: (c.code?.trim() || generateCourseCode(c.name, idx)).toUpperCase(),
-          degreeType: c.degreeType || "Undergraduate",
-          durationYears: c.durationYears || 3,
-          intakeCapacity: c.intakeCapacity || 60,
-          tuitionFee: c.tuitionFee ?? 50000,
-          bookingFee: c.bookingFee ?? 10000,
-          isActive: true,
-        })),
-        skipDuplicates: true,
-      });
+      const existingCourses = input.courses.filter((c) => Boolean(c.id));
+      const newCourses = input.courses.filter((c) => !c.id);
+
+      for (const c of existingCourses) {
+        await tx.course.update({
+          where: { id: c.id! },
+          data: {
+            name: c.name.trim(),
+            ...(c.code?.trim() ? { code: c.code.trim().toUpperCase() } : {}),
+            degreeType: c.degreeType || "Undergraduate",
+            durationYears: c.durationYears || 3,
+            intakeCapacity: c.intakeCapacity || 60,
+            tuitionFee: c.tuitionFee ?? 50000,
+            bookingFee: c.bookingFee ?? 10000,
+            ...(c.isActive !== undefined ? { isActive: c.isActive } : {}),
+          },
+        });
+      }
+      if (newCourses.length > 0) {
+        await tx.course.createMany({
+          data: newCourses.map((c, idx) => ({
+            collegeId: id,
+            name: c.name.trim(),
+            code: (
+              c.code?.trim() || generateCourseCode(c.name, existingCourses.length + idx)
+            ).toUpperCase(),
+            degreeType: c.degreeType || "Undergraduate",
+            durationYears: c.durationYears || 3,
+            intakeCapacity: c.intakeCapacity || 60,
+            tuitionFee: c.tuitionFee ?? 50000,
+            bookingFee: c.bookingFee ?? 10000,
+            isActive: c.isActive ?? true,
+          })),
+          skipDuplicates: true,
+        });
+      }
     }
 
     await tx.auditLog.create({
