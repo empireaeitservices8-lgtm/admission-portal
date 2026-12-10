@@ -13,6 +13,7 @@ import {
   type CollegeDetailsItem,
 } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
+import { CONSULTANCY_ENABLED } from "@/lib/features";
 
 function getAdmissionWindowStatus(start?: string | null, end?: string | null) {
   if (!start || !end) return { label: "Not Set", variant: "warning" as const };
@@ -99,21 +100,21 @@ export default function CollegeAdminOverviewPage() {
         <StatCard
           label="Available Seats"
           value={loading ? "—" : (overview?.availableSeats ?? 0)}
-          hint={overview ? `of ${overview.totalSeats} total seats` : undefined}
+          subtitle={overview ? `of ${overview.totalSeats} total seats` : undefined}
           icon={Users}
           accent="emerald"
         />
         <StatCard
           label="Active Blocked Seats"
           value={loading ? "—" : activeBlocked.length}
-          hint={`${blockedSeats.length} total records`}
+          subtitle={`${blockedSeats.length} total records`}
           icon={Lock}
           accent="amber"
         />
         <StatCard
           label="Admission Window"
           value={loading ? "—" : windowStatus.label}
-          hint={
+          subtitle={
             college?.admissionStartDate && college?.admissionEndDate
               ? `${formatDate(college.admissionStartDate)} – ${formatDate(college.admissionEndDate)}`
               : "Configure in Admission Dates"
@@ -141,7 +142,11 @@ export default function CollegeAdminOverviewPage() {
           rowKey={(r) => r.id}
           loading={loading}
           emptyTitle="No blocked seats yet"
-          emptyDescription="When a student or consultancy blocks a seat in your courses, it will appear here."
+          emptyDescription={
+            CONSULTANCY_ENABLED
+              ? "When a student or consultancy blocks a seat in your courses, it will appear here."
+              : "When a student blocks a seat in your courses, it will appear here."
+          }
           columns={[
             {
               key: "student",
@@ -163,11 +168,16 @@ export default function CollegeAdminOverviewPage() {
               header: "Quota",
               render: (r) => <StatusBadge status={r.quota.quotaType} variant="info" />,
             },
-            {
-              key: "consultancy",
-              header: "Consultancy",
-              render: (r) => r.consultancy?.name ?? "Direct Student",
-            },
+            ...(CONSULTANCY_ENABLED
+              ? [
+                  {
+                    key: "consultancy",
+                    header: "Consultancy",
+                    render: (r: BlockedSeatItem) =>
+                      r.consultancy?.name ?? "Direct Student",
+                  },
+                ]
+              : []),
             {
               key: "status",
               header: "Status",

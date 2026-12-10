@@ -18,6 +18,7 @@ import {
   type CourseItem,
   type SeatQuotaItem,
 } from "@/lib/api-client";
+import { CONSULTANCY_ENABLED } from "@/lib/features";
 
 function toDateInputValue(iso?: string | null) {
   if (!iso) return "";
@@ -237,7 +238,9 @@ export default function CollegeAdminInventoryPage() {
                 { label: "General", value: "GENERAL" },
                 { label: "Management", value: "MANAGEMENT" },
                 { label: "NRI", value: "NRI" },
-                { label: "Consultancy", value: "CONSULTANCY" },
+                ...(CONSULTANCY_ENABLED
+                  ? [{ label: "Consultancy", value: "CONSULTANCY" }]
+                  : []),
                 { label: "Scholarship", value: "SCHOLARSHIP" },
               ]}
             />

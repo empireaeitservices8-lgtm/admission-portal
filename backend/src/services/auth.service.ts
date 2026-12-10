@@ -441,6 +441,17 @@ export async function login(
     throw new AppError("Invalid email or password", 401, "INVALID_CREDENTIALS");
   }
 
+  if (
+    !env.CONSULTANCY_ENABLED &&
+    (user.role === UserRole.CONSULTANCY_ADMIN || user.role === UserRole.CONSULTANCY_STAFF)
+  ) {
+    throw new AppError(
+      "Consultancy features are currently disabled",
+      403,
+      "CONSULTANCY_DISABLED"
+    );
+  }
+
   const allowedRoles = expectedRoles ?? (input.role ? [input.role] : undefined);
   if (allowedRoles && !allowedRoles.includes(user.role)) {
     throw new AppError(
@@ -452,13 +463,17 @@ export async function login(
 
   if (!user.isActive) {
     if (
-      user.role === UserRole.CONSULTANCY_ADMIN &&
+      (user.role === UserRole.CONSULTANCY_ADMIN || user.role === UserRole.CONSULTANCY_STAFF) &&
       user.consultancyStaff[0]?.consultancy.isActive === false
     ) {
       throw new AppError(
-        "Your consultancy account is pending Super Admin approval",
+        user.role === UserRole.CONSULTANCY_ADMIN && !user.lastLoginAt
+          ? "Your consultancy account is pending Super Admin approval"
+          : "Your consultancy has been suspended or is pending Super Admin approval",
         403,
-        "PENDING_APPROVAL"
+        user.role === UserRole.CONSULTANCY_ADMIN && !user.lastLoginAt
+          ? "PENDING_APPROVAL"
+          : "CONSULTANCY_INACTIVE"
       );
     }
     if (
@@ -661,6 +676,17 @@ export async function refreshSession(rawRefreshToken: string) {
       studentProfile: { select: { id: true } },
     },
   });
+
+  if (
+    !env.CONSULTANCY_ENABLED &&
+    (user.role === UserRole.CONSULTANCY_ADMIN || user.role === UserRole.CONSULTANCY_STAFF)
+  ) {
+    throw new AppError(
+      "Consultancy features are currently disabled",
+      403,
+      "CONSULTANCY_DISABLED"
+    );
+  }
 
   return {
     user: sanitizeUser(user),

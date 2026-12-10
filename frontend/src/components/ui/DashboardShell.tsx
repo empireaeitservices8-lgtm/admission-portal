@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import type { UserRole } from "@/types/auth";
 import { getDashboardRouteForRole, useAuth } from "@/lib/auth-context";
 import { AdminSidebar, type SidebarNavItem } from "./AdminSidebar";
-import { AdminTopbar } from "./AdminTopbar";
+import { AdminTopbar, type TopbarNotificationItem } from "./AdminTopbar";
 import { LoadingState } from "./LoadingState";
 
 export function DashboardShell({
@@ -15,6 +15,8 @@ export function DashboardShell({
   navItems,
   contextLabel,
   loginPath = "/login",
+  notifications,
+  notificationCount,
   children,
 }: {
   allowedRoles: UserRole[];
@@ -23,6 +25,8 @@ export function DashboardShell({
   navItems: SidebarNavItem[];
   contextLabel?: string;
   loginPath?: string;
+  notifications?: TopbarNotificationItem[];
+  notificationCount?: number;
   children: React.ReactNode;
 }) {
   const { user, isLoading, logout } = useAuth();
@@ -65,8 +69,12 @@ export function DashboardShell({
           onMenuClick={() => setSidebarOpen(true)}
           onLogout={() => void logout()}
           contextLabel={contextLabel}
+          notifications={notifications}
+          notificationCount={notificationCount}
         />
-        <main className="flex-1 p-4 sm:p-6 lg:p-8">{children}</main>
+        <main className="mx-auto w-full max-w-[1440px] flex-1 p-4 sm:p-6 lg:p-8">
+          {children}
+        </main>
       </div>
     </div>
   );

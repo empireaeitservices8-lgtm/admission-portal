@@ -6,6 +6,7 @@ import { SuperAdminShell } from "@/components/dashboards/SuperAdminShell";
 import {
   ConfirmDialog,
   DataTable,
+  FeatureDisabledNotice,
   FilterDropdown,
   PageHeader,
   Pagination,
@@ -13,6 +14,7 @@ import {
   useToast,
 } from "@/components/ui";
 import { ApiClientError, usersApi } from "@/lib/api-client";
+import { CONSULTANCY_ENABLED } from "@/lib/features";
 import type { AuthUser } from "@/types/auth";
 
 interface ConsultancyItem {
@@ -91,8 +93,22 @@ export default function SuperAdminConsultanciesPage() {
   }, [tab, statusFilter, page, showToast]);
 
   useEffect(() => {
+    if (!CONSULTANCY_ENABLED) return;
     void fetchData();
   }, [fetchData]);
+
+  if (!CONSULTANCY_ENABLED) {
+    return (
+      <SuperAdminShell>
+        <FeatureDisabledNotice
+          title="Consultancies Module Disabled"
+          description="Consultancy management is currently disabled on this platform."
+          backHref="/super-admin"
+          backLabel="Back to Super Admin Overview"
+        />
+      </SuperAdminShell>
+    );
+  }
 
   async function handleApproval() {
     if (!confirmAction) return;
@@ -114,6 +130,7 @@ export default function SuperAdminConsultanciesPage() {
       });
       setConfirmAction(null);
       setSelected(null);
+      window.dispatchEvent(new Event("superadmin:notifications-updated"));
       void fetchData();
     } catch (err) {
       showToast({
@@ -290,11 +307,33 @@ export default function SuperAdminConsultanciesPage() {
                 </div>
               ),
             },
+            {
+              key: "consultancy",
+              header: "Consultancy",
+              render: (r) => {
+                const c = r.consultancyStaff?.[0]?.consultancy;
+                if (!c) return <span className="text-slate-400">-</span>;
+                return (
+                  <div>
+                    <p className="font-medium text-slate-800">{c.name}</p>
+                    <p className="text-xs text-slate-500">
+                      {c.code}
+                      {!c.isActive ? " • Suspended" : ""}
+                    </p>
+                  </div>
+                );
+              },
+            },
             { key: "phone", header: "Phone", render: (r) => r.phone ?? "-" },
             {
               key: "status",
               header: "Status",
-              render: (r) => <StatusBadge status={r.isActive ? "ACTIVE" : "INACTIVE"} />,
+              render: (r) => (
+                <StatusBadge
+                  status={r.isActive ? "ACTIVE" : "SUSPENDED"}
+                  label={r.isActive ? "Active" : "Suspended"}
+                />
+              ),
             },
             {
               key: "createdAt",
@@ -343,6 +382,34 @@ export default function SuperAdminConsultanciesPage() {
                 <dd className="font-medium text-slate-900">{selected.staff.length}</dd>
               </div>
             </dl>
+            {selected.staff.length > 0 && (
+              <div className="mt-4">
+                <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-slate-500">
+                  Team Members ({selected.staff.length})
+                </p>
+                <div className="max-h-40 divide-y divide-slate-100 overflow-y-auto rounded-lg border border-slate-200">
+                  {selected.staff.map((member) => (
+                    <div
+                      key={member.id}
+                      className="flex items-center justify-between gap-2 px-3 py-2 text-xs"
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate font-medium text-slate-900">
+                          {member.user.fullName}
+                        </p>
+                        <p className="truncate text-slate-500">
+                          {member.user.email} • {member.designation}
+                        </p>
+                      </div>
+                      <StatusBadge
+                        status={member.user.isActive ? "ACTIVE" : "SUSPENDED"}
+                        label={member.user.isActive ? "Active" : "Suspended"}
+                      />
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
             <div className="mt-6 flex items-center justify-end gap-2 border-t border-slate-100 pt-4">
               {!selected.isActive ? (
                 <>
@@ -404,10 +471,10 @@ export default function SuperAdminConsultanciesPage() {
         }
         description={
           confirmAction?.mode === "approve"
-            ? `Approve ${confirmAction.consultancy.name} so its admin can sign in and invite staff?`
+            ? `Approve ${confirmAction.consultancy.name} so its admin and active staff can sign in?`
             : confirmAction?.mode === "reject"
-              ? `Reject and block ${confirmAction?.consultancy.name ?? ""}? Its admin will remain blocked from signing in.`
-              : `Suspend ${confirmAction?.consultancy.name ?? ""}? Its active sessions will be revoked immediately.`
+              ? `Reject and block ${confirmAction?.consultancy.name ?? ""}? Its admin and all staff accounts will remain blocked from signing in.`
+              : `Suspend ${confirmAction?.consultancy.name ?? ""}? Its consultancy admin and all staff accounts will be suspended and active sessions revoked immediately.`
         }
         confirmLabel={
           confirmAction?.mode === "approve"
