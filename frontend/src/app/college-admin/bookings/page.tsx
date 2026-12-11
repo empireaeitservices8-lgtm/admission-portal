@@ -1,31 +1,35 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
+import { Lock, ShieldCheck } from "lucide-react";
 import { CollegeAdminShell } from "@/components/dashboards/CollegeAdminShell";
-import { DataTable, PageHeader, StatusBadge, useToast } from "@/components/ui";
+import {
+  DataTable,
+  FilterDropdown,
+  PageHeader,
+  SearchInput,
+  StatCard,
+  StatusBadge,
+  useToast,
+} from "@/components/ui";
 import {
   ApiClientError,
   collegesApi,
   type BlockedSeatItem,
 } from "@/lib/api-client";
 
-type FilterTab = "ALL" | "ACTIVE" | "CONVERTED" | "EXPIRED" | "RELEASED";
-
-function formatDateTime(iso: string) {
-  return new Date(iso).toLocaleString("en-IN", {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-}
+const STATUS_OPTIONS = [
+  { label: "Active", value: "ACTIVE" },
+  { label: "Converted", value: "CONVERTED" },
+  { label: "Expired", value: "EXPIRED" },
+];
 
 export default function CollegeBlockedSeatsPage() {
   const { showToast } = useToast();
   const [blockedSeats, setBlockedSeats] = useState<BlockedSeatItem[]>([]);
   const [loading, setLoading] = useState(true);
-  const [tab, setTab] = useState<FilterTab>("ALL");
+  const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState("");
 
   useEffect(() => {
     let active = true;
@@ -51,39 +55,62 @@ export default function CollegeBlockedSeatsPage() {
     };
   }, [showToast]);
 
-  const visible =
-    tab === "ALL"
-      ? blockedSeats
-      : blockedSeats.filter((item) => item.status === tab);
+  const activeCount = useMemo(
+    () => blockedSeats.filter((item) => item.status === "ACTIVE").length,
+    [blockedSeats]
+  );
+
+  const visible = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return blockedSeats.filter((item) => {
+      if (statusFilter && item.status !== statusFilter) return false;
+      if (!q) return true;
+      return (
+        item.student.fullName.toLowerCase().includes(q) ||
+        item.course.name.toLowerCase().includes(q)
+      );
+    });
+  }, [blockedSeats, search, statusFilter]);
 
   return (
     <CollegeAdminShell>
       <PageHeader
         title="Blocked Seats"
-        description="View students and consultancies who have blocked seats in your college courses. Seat-blocking payments are handled directly by the platform."
+        description="View students and consultancies who have blocked seats in your college courses."
         breadcrumbs={[
           { label: "College Portal", href: "/college-admin" },
           { label: "Blocked Seats" },
         ]}
       />
 
-      <div className="mb-5 flex flex-wrap gap-2 border-b border-slate-200 pb-3">
-        {(["ALL", "ACTIVE", "CONVERTED", "EXPIRED", "RELEASED"] as FilterTab[]).map(
-          (status) => (
-            <button
-              key={status}
-              type="button"
-              onClick={() => setTab(status)}
-              className={`rounded-lg px-3.5 py-2 text-xs font-medium ${
-                tab === status
-                  ? "bg-blue-600 text-white"
-                  : "bg-white text-slate-600 hover:bg-slate-100"
-              }`}
-            >
-              {status === "ALL" ? `All (${blockedSeats.length})` : status}
-            </button>
-          )
-        )}
+      <div className="mb-6 grid gap-4 sm:grid-cols-2">
+        <StatCard
+          label="Total Blocked"
+          value={loading ? "—" : blockedSeats.length}
+          icon={Lock}
+          accent="blue"
+        />
+        <StatCard
+          label="Currently Active"
+          value={loading ? "—" : activeCount}
+          icon={ShieldCheck}
+          accent="emerald"
+        />
+      </div>
+
+      <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <SearchInput
+          value={search}
+          onChange={setSearch}
+          placeholder="Search by student name or course name..."
+          className="w-full sm:max-w-sm"
+        />
+        <FilterDropdown
+          label="Status"
+          value={statusFilter}
+          onChange={setStatusFilter}
+          options={STATUS_OPTIONS}
+        />
       </div>
 
       <DataTable
@@ -95,31 +122,18 @@ export default function CollegeBlockedSeatsPage() {
         columns={[
           {
             key: "student",
-            header: "Student",
+            header: "Student Name",
             render: (r) => (
-              <div>
-                <p className="font-medium text-slate-900">{r.student.fullName}</p>
-                <p className="text-xs text-slate-500">
-                  {r.student.email}
-                  {r.student.phone ? ` • ${r.student.phone}` : ""}
-                </p>
-              </div>
+              <span className="font-medium text-slate-900">{r.student.fullName}</span>
             ),
           },
           {
             key: "course",
             header: "Course",
-            render: (r) => (
-              <div>
-                <p className="font-medium text-slate-900">{r.course.name}</p>
-                <p className="text-xs text-slate-500">
-                  {r.course.code} &bull; Tuition: INR{" "}
-                  {Number(r.course.tuitionFee).toLocaleString("en-IN")}
-                </p>
-              </div>
-            ),
+            render: (r) => r.course.name,
           },
           {
+<<<<<<< Updated upstream
             key: "quota",
             header: "Quota & Seats Left",
             render: (r) => (
@@ -148,6 +162,11 @@ export default function CollegeBlockedSeatsPage() {
             key: "expiresAt",
             header: "Hold Expires",
             render: (r) => formatDateTime(r.expiresAt),
+=======
+            key: "blockedBy",
+            header: "Blocked By",
+            render: (r) => r.consultancy?.name ?? "Direct Student",
+>>>>>>> Stashed changes
           },
           {
             key: "status",
