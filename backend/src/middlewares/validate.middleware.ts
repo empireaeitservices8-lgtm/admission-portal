@@ -29,7 +29,13 @@ export function validate(schema: ZodTypeAny) {
       req.body = parsed.body;
     }
     if (parsed.query !== undefined) {
-      Object.assign(req.query, parsed.query);
+      // Express 5 exposes req.query as a getter; redefine it so Zod-coerced types persist
+      Object.defineProperty(req, "query", {
+        value: parsed.query,
+        configurable: true,
+        enumerable: true,
+        writable: true,
+      });
     }
     if (parsed.params !== undefined) {
       Object.assign(req.params, parsed.params);

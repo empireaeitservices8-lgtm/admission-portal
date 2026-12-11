@@ -16,6 +16,13 @@ export const listCollegesQuerySchema = z.object({
   }),
 });
 
+export const searchCatalogQuerySchema = z.object({
+  query: z.object({
+    search: z.string().trim().max(150).optional(),
+    limit: z.coerce.number().int().min(1).max(50).default(12),
+  }),
+});
+
 export const collegeDepartmentInputSchema = z.object({
   id: z.string().min(1).optional(),
   name: z.string().trim().min(2).max(150),
