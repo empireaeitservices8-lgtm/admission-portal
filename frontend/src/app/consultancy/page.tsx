@@ -5,21 +5,37 @@ import Link from "next/link";
 import { FileText, GraduationCap, Users } from "lucide-react";
 import { ConsultancyShell } from "@/components/dashboards/ConsultancyShell";
 import { DataTable, PageHeader, StatCard, StatusBadge } from "@/components/ui";
-import { usersApi } from "@/lib/api-client";
+import {
+  applicationsApi,
+  usersApi,
+  type ApplicationItem,
+} from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
-import { INITIAL_APPLICATIONS, INITIAL_STAFF_STUDENTS } from "@/lib/mock-admin-data";
 
 export default function ConsultancyOverviewPage() {
   const { user } = useAuth();
   const [staffCount, setStaffCount] = useState(0);
+  const [studentsCount, setStudentsCount] = useState(0);
+  const [applicationsCount, setApplicationsCount] = useState(0);
+  const [applications, setApplications] = useState<ApplicationItem[]>([]);
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     void (async () => {
+      setLoading(true);
       try {
-        const res = await usersApi.list({ role: "CONSULTANCY_STAFF", limit: 1 });
-        setStaffCount(res.pagination.total);
+        const [staffRes, appsRes] = await Promise.all([
+          usersApi.list({ role: "CONSULTANCY_STAFF", isActive: true, limit: 1 }),
+          applicationsApi.list({ limit: 10 }),
+        ]);
+        setStaffCount(staffRes.pagination.total);
+        setStudentsCount(appsRes.data.summary.distinctStudentsCount);
+        setApplicationsCount(appsRes.data.summary.totalApplications);
+        setApplications(appsRes.data.items);
       } catch {
-        // Ignore if offline
+        // Keep defaults if offline
+      } finally {
+        setLoading(false);
       }
     })();
   }, []);
@@ -50,13 +66,13 @@ export default function ConsultancyOverviewPage() {
         />
         <StatCard
           label="Managed Students"
-          value={INITIAL_STAFF_STUDENTS.length}
+          value={studentsCount}
           icon={GraduationCap}
           accent="emerald"
         />
         <StatCard
           label="Tracked Applications"
-          value={INITIAL_APPLICATIONS.filter((a) => a.consultancyName).length}
+          value={applicationsCount}
           icon={FileText}
           accent="violet"
         />
@@ -67,8 +83,11 @@ export default function ConsultancyOverviewPage() {
           Student Application Progress
         </h2>
         <DataTable
-          data={INITIAL_APPLICATIONS.filter((a) => a.consultancyName)}
+          loading={loading}
+          data={applications}
           rowKey={(r) => r.id}
+          emptyTitle="No applications yet"
+          emptyDescription="Applications submitted through your consultancy will appear here."
           columns={[
             { key: "num", header: "Application #", render: (r) => r.applicationNumber },
             { key: "student", header: "Student", render: (r) => r.studentName },
@@ -89,4 +108,3 @@ export default function ConsultancyOverviewPage() {
     </ConsultancyShell>
   );
 }
-

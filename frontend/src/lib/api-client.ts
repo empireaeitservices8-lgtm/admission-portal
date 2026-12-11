@@ -404,6 +404,27 @@ export interface CollegeCreatePayload {
   courses?: CollegeCoursePayload[];
 }
 
+export interface CollegeCatalogItem {
+  id: string;
+  name: string;
+  code: string;
+  city: string;
+  state: string;
+  country: string;
+  accreditation: string | null;
+  website: string | null;
+  departments: Array<{ name: string; code: string }> | null;
+  courses: Array<{
+    name: string;
+    code: string;
+    degreeType: string;
+    durationYears: number;
+    intakeCapacity: number;
+    tuitionFee: number;
+    bookingFee: number;
+  }> | null;
+}
+
 export const collegesApi = {
   list: (
     params: { search?: string; isActive?: boolean; page?: number; limit?: number } = {}
@@ -414,6 +435,14 @@ export const collegesApi = {
     if (params.page) query.set("page", String(params.page));
     if (params.limit) query.set("limit", String(params.limit));
     return apiRequest<PaginatedResponse<CollegeItem>>(`/colleges?${query.toString()}`);
+  },
+  searchCatalog: (params: { search?: string; limit?: number } = {}) => {
+    const query = new URLSearchParams();
+    if (params.search) query.set("search", params.search);
+    if (params.limit) query.set("limit", String(params.limit));
+    return apiRequest<ApiResponse<CollegeCatalogItem[]>>(
+      `/colleges/catalog?${query.toString()}`
+    );
   },
   getById: (id: string) =>
     apiRequest<ApiResponse<CollegeDetailsItem>>(`/colleges/${id}`),
@@ -1025,5 +1054,193 @@ export const bookingsApi = {
       `/bookings/holds?${query.toString()}`
     );
   },
+};
+
+export interface FollowUpNoteItem {
+  id: string;
+  note: string;
+  authorName: string;
+  createdAt: string;
+}
+
+export interface ApplicationItem {
+  id: string;
+  applicationNumber: string;
+  studentId: string;
+  studentName: string;
+  studentEmail: string;
+  studentPhone: string | null;
+  collegeId: string;
+  collegeName: string;
+  courseId: string;
+  courseName: string;
+  consultancyId: string | null;
+  consultancyName: string | null;
+  assignedStaffId: string | null;
+  assignedStaffUserId: string | null;
+  assignedStaffName: string | null;
+  bookingId: string;
+  bookingCode: string;
+  bookingStatus: string;
+  status:
+    | "DRAFT"
+    | "SUBMITTED"
+    | "UNDER_REVIEW"
+    | "APPROVED"
+    | "REJECTED"
+    | "ENROLLED"
+    | "WITHDRAWN";
+  remarks: string | null;
+  submittedAt: string;
+  lastFollowUpAt: string | null;
+  createdAt: string;
+  notes: FollowUpNoteItem[];
+}
+
+export interface ApplicationListResponse {
+  summary: {
+    totalApplications: number;
+    underReviewCount: number;
+    approvedCount: number;
+    distinctStudentsCount: number;
+  };
+  items: ApplicationItem[];
+  pagination: {
+    page: number;
+    limit: number;
+    total: number;
+    totalPages: number;
+  };
+}
+
+export const applicationsApi = {
+  list: (
+    params: {
+      search?: string;
+      status?: string;
+      source?: "DIRECT" | "CONSULTANCY";
+      page?: number;
+      limit?: number;
+    } = {}
+  ) => {
+    const query = new URLSearchParams();
+    if (params.search) query.set("search", params.search);
+    if (params.status) query.set("status", params.status);
+    if (params.source) query.set("source", params.source);
+    if (params.page) query.set("page", String(params.page));
+    if (params.limit) query.set("limit", String(params.limit));
+    return apiRequest<ApiResponse<ApplicationListResponse>>(
+      `/applications?${query.toString()}`
+    );
+  },
+  decide: (
+    id: string,
+    body: {
+      status: "UNDER_REVIEW" | "APPROVED" | "REJECTED" | "ENROLLED";
+      remarks?: string;
+    }
+  ) =>
+    apiRequest<
+      ApiResponse<{
+        id: string;
+        applicationNumber: string;
+        status: string;
+        remarks: string | null;
+      }>
+    >(`/applications/${id}/decision`, {
+      method: "PATCH",
+      body: JSON.stringify(body),
+    }),
+  assignCounselor: (id: string, body: { staffUserId: string }) =>
+    apiRequest<
+      ApiResponse<{
+        id: string;
+        assignedStaffId: string | null;
+        assignedStaffUserId: string | null;
+        assignedStaffName: string | null;
+      }>
+    >(`/applications/${id}/assign`, {
+      method: "PATCH",
+      body: JSON.stringify(body),
+    }),
+  addNote: (id: string, body: { note: string }) =>
+    apiRequest<ApiResponse<FollowUpNoteItem>>(`/applications/${id}/notes`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+};
+
+export interface PaymentItem {
+  id: string;
+  bookingCode: string;
+  studentName: string;
+  studentEmail: string;
+  collegeName: string;
+  courseName: string;
+  amount: number;
+  currency: string;
+  status:
+    | "CREATED"
+    | "AUTHORIZED"
+    | "CAPTURED"
+    | "FAILED"
+    | "REFUNDED"
+    | "PARTIALLY_REFUNDED";
+  razorpayOrderId: string;
+  paidAt: string;
+}
+
+export interface PaymentListResponse {
+  summary: {
+    totalAmount: number;
+    capturedAmount: number;
+    pendingCount: number;
+  };
+  items: PaymentItem[];
+  pagination: {
+    page: number;
+    limit: number;
+    total: number;
+    totalPages: number;
+  };
+}
+
+export const paymentsApi = {
+  list: (
+    params: { search?: string; status?: string; page?: number; limit?: number } = {}
+  ) => {
+    const query = new URLSearchParams();
+    if (params.search) query.set("search", params.search);
+    if (params.status) query.set("status", params.status);
+    if (params.page) query.set("page", String(params.page));
+    if (params.limit) query.set("limit", String(params.limit));
+    return apiRequest<ApiResponse<PaymentListResponse>>(
+      `/payments?${query.toString()}`
+    );
+  },
+};
+
+export interface NotificationItem {
+  id: string;
+  channel: "EMAIL" | "SMS" | "IN_APP";
+  title: string;
+  message: string;
+  status: "QUEUED" | "SENT" | "FAILED";
+  read: boolean;
+  readAt: string | null;
+  createdAt: string;
+}
+
+export const notificationsApi = {
+  list: () => apiRequest<ApiResponse<NotificationItem[]>>("/notifications"),
+  markAllRead: () =>
+    apiRequest<ApiResponse<{ updatedCount: number }>>("/notifications/read-all", {
+      method: "PATCH",
+    }),
+  markRead: (id: string) =>
+    apiRequest<ApiResponse<{ id: string; read: boolean; readAt: string | null }>>(
+      `/notifications/${id}/read`,
+      { method: "PATCH" }
+    ),
 };
 

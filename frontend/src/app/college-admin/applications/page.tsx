@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { X } from "lucide-react";
 import { CollegeAdminShell } from "@/components/dashboards/CollegeAdminShell";
 import {
@@ -8,56 +8,85 @@ import {
   DataTable,
   FilterDropdown,
   PageHeader,
+  Pagination,
   SearchInput,
   StatusBadge,
   useToast,
 } from "@/components/ui";
-import { useAuth } from "@/lib/auth-context";
-import { INITIAL_APPLICATIONS, type ApplicationRecord } from "@/lib/mock-admin-data";
+import {
+  ApiClientError,
+  applicationsApi,
+  type ApplicationItem,
+} from "@/lib/api-client";
 import { CONSULTANCY_ENABLED } from "@/lib/features";
 
 export default function CollegeAdminApplicationsPage() {
-  const { user } = useAuth();
   const { showToast } = useToast();
-  const collegeId = user?.college?.id ?? "col_1";
 
-  const [apps, setApps] = useState<ApplicationRecord[]>(
-    INITIAL_APPLICATIONS.filter((a) => a.collegeId === collegeId)
-  );
+  const [apps, setApps] = useState<ApplicationItem[]>([]);
+  const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
-  const [selected, setSelected] = useState<ApplicationRecord | null>(null);
+  const [page, setPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
+  const [total, setTotal] = useState(0);
+
+  const [selected, setSelected] = useState<ApplicationItem | null>(null);
   const [decision, setDecision] = useState<{
-    app: ApplicationRecord;
+    app: ApplicationItem;
     status: "APPROVED" | "REJECTED";
   } | null>(null);
+  const [processing, setProcessing] = useState(false);
 
-  const filtered = useMemo(
-    () =>
-      apps.filter(
-        (a) =>
-          (!search ||
-            a.studentName.toLowerCase().includes(search.toLowerCase()) ||
-            a.applicationNumber.toLowerCase().includes(search.toLowerCase())) &&
-          (!statusFilter || a.status === statusFilter)
-      ),
-    [apps, search, statusFilter]
-  );
+  const fetchApplications = useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await applicationsApi.list({
+        ...(search ? { search } : {}),
+        ...(statusFilter ? { status: statusFilter } : {}),
+        page,
+        limit: 10,
+      });
+      setApps(res.data.items);
+      setTotalPages(res.data.pagination.totalPages);
+      setTotal(res.data.pagination.total);
+    } catch (err) {
+      showToast({
+        type: "error",
+        title: "Failed to load applications",
+        message: err instanceof ApiClientError ? err.message : "Network error",
+      });
+    } finally {
+      setLoading(false);
+    }
+  }, [page, search, statusFilter, showToast]);
 
-  function applyDecision() {
+  useEffect(() => {
+    void fetchApplications();
+  }, [fetchApplications]);
+
+  async function applyDecision() {
     if (!decision) return;
-    setApps((prev) =>
-      prev.map((a) =>
-        a.id === decision.app.id ? { ...a, status: decision.status } : a
-      )
-    );
-    showToast({
-      type: "success",
-      title: `Application ${decision.status.toLowerCase()}`,
-      message: decision.app.applicationNumber,
-    });
-    setDecision(null);
-    setSelected(null);
+    setProcessing(true);
+    try {
+      await applicationsApi.decide(decision.app.id, { status: decision.status });
+      showToast({
+        type: "success",
+        title: `Application ${decision.status.toLowerCase()}`,
+        message: decision.app.applicationNumber,
+      });
+      setDecision(null);
+      setSelected(null);
+      void fetchApplications();
+    } catch (err) {
+      showToast({
+        type: "error",
+        title: "Decision failed",
+        message: err instanceof ApiClientError ? err.message : "Could not update status",
+      });
+    } finally {
+      setProcessing(false);
+    }
   }
 
   return (
@@ -74,14 +103,20 @@ export default function CollegeAdminApplicationsPage() {
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <SearchInput
           value={search}
-          onChange={setSearch}
+          onChange={(val) => {
+            setPage(1);
+            setSearch(val);
+          }}
           placeholder="Search student or application #..."
           className="w-full sm:w-80"
         />
         <FilterDropdown
           label="Status"
           value={statusFilter}
-          onChange={setStatusFilter}
+          onChange={(val) => {
+            setPage(1);
+            setStatusFilter(val);
+          }}
           options={[
             { label: "Submitted", value: "SUBMITTED" },
             { label: "Under Review", value: "UNDER_REVIEW" },
@@ -92,8 +127,11 @@ export default function CollegeAdminApplicationsPage() {
       </div>
 
       <DataTable
-        data={filtered}
+        loading={loading}
+        data={apps}
         rowKey={(r) => r.id}
+        emptyTitle="No applications found"
+        emptyDescription="Student admission applications for your college will appear here."
         columns={[
           { key: "num", header: "Application #", render: (r) => r.applicationNumber },
           {
@@ -143,6 +181,12 @@ export default function CollegeAdminApplicationsPage() {
           },
         ]}
       />
+      <Pagination
+        page={page}
+        totalPages={totalPages}
+        totalItems={total}
+        onPageChange={setPage}
+      />
 
       {selected && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
@@ -183,7 +227,9 @@ export default function CollegeAdminApplicationsPage() {
               )}
               <div>
                 <dt className="text-xs text-slate-500">Submitted</dt>
-                <dd className="font-medium text-slate-900">{selected.submittedAt}</dd>
+                <dd className="font-medium text-slate-900">
+                  {new Date(selected.submittedAt).toLocaleDateString()}
+                </dd>
               </div>
             </dl>
           </div>
@@ -202,10 +248,10 @@ export default function CollegeAdminApplicationsPage() {
         } (${decision?.app.applicationNumber ?? ""})?`}
         confirmLabel={decision?.status === "APPROVED" ? "Approve" : "Reject"}
         variant={decision?.status === "APPROVED" ? "primary" : "danger"}
-        onConfirm={applyDecision}
+        loading={processing}
+        onConfirm={() => void applyDecision()}
         onCancel={() => setDecision(null)}
       />
     </CollegeAdminShell>
   );
 }
-

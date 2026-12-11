@@ -8,6 +8,7 @@ import {
   createCollegeSchema,
   importCollegesSchema,
   listCollegesQuerySchema,
+  searchCatalogQuerySchema,
   updateCollegeSchema,
   updateMyCollegeSchema,
 } from "../validators/college.validator";
@@ -20,6 +21,13 @@ router.get(
   "/",
   validate(listCollegesQuerySchema),
   collegeController.listColleges
+);
+
+router.get(
+  "/catalog",
+  authorize(UserRole.SUPER_ADMIN),
+  validate(searchCatalogQuerySchema),
+  collegeController.searchCatalog
 );
 
 router.get(

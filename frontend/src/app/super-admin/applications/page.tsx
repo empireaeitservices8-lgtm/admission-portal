@@ -1,60 +1,88 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { CheckCircle2, Clock, FileText, X } from "lucide-react";
 import { SuperAdminShell } from "@/components/dashboards/SuperAdminShell";
 import {
   DataTable,
   FilterDropdown,
   PageHeader,
+  Pagination,
   SearchInput,
   StatCard,
   StatusBadge,
+  useToast,
 } from "@/components/ui";
-import { INITIAL_APPLICATIONS, type ApplicationRecord } from "@/lib/mock-admin-data";
+import {
+  ApiClientError,
+  applicationsApi,
+  type ApplicationItem,
+} from "@/lib/api-client";
 import { CONSULTANCY_ENABLED } from "@/lib/features";
 
-const PROGRESS_STEPS: Array<{ key: ApplicationRecord["status"]; label: string }> = [
+const PROGRESS_STEPS: Array<{ key: ApplicationItem["status"]; label: string }> = [
   { key: "SUBMITTED", label: "Submitted" },
   { key: "UNDER_REVIEW", label: "Under Review" },
   { key: "APPROVED", label: "Approved" },
   { key: "ENROLLED", label: "Enrolled" },
 ];
 
-function getStepIndex(status: ApplicationRecord["status"]): number {
+function getStepIndex(status: ApplicationItem["status"]): number {
   const idx = PROGRESS_STEPS.findIndex((s) => s.key === status);
   return idx === -1 ? 0 : idx;
 }
 
 export default function SuperAdminApplicationsPage() {
+  const { showToast } = useToast();
+  const [apps, setApps] = useState<ApplicationItem[]>([]);
+  const [summary, setSummary] = useState({
+    totalApplications: 0,
+    underReviewCount: 0,
+    approvedCount: 0,
+  });
+  const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
   const [sourceFilter, setSourceFilter] = useState("");
-  const [selected, setSelected] = useState<ApplicationRecord | null>(null);
+  const [page, setPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
+  const [total, setTotal] = useState(0);
+  const [selected, setSelected] = useState<ApplicationItem | null>(null);
 
-  const filtered = useMemo(() => {
-    return INITIAL_APPLICATIONS.filter((a) => {
-      const q = search.toLowerCase();
-      const matchesSearch =
-        !q ||
-        a.studentName.toLowerCase().includes(q) ||
-        a.applicationNumber.toLowerCase().includes(q) ||
-        a.collegeName.toLowerCase().includes(q) ||
-        a.courseName.toLowerCase().includes(q);
-      const matchesStatus = !statusFilter || a.status === statusFilter;
-      const matchesSource =
-        !sourceFilter ||
-        (sourceFilter === "DIRECT" ? !a.consultancyName : Boolean(a.consultancyName));
-      return matchesSearch && matchesStatus && matchesSource;
-    });
-  }, [search, statusFilter, sourceFilter]);
+  const fetchApplications = useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await applicationsApi.list({
+        ...(search ? { search } : {}),
+        ...(statusFilter ? { status: statusFilter } : {}),
+        ...(sourceFilter === "DIRECT" || sourceFilter === "CONSULTANCY"
+          ? { source: sourceFilter }
+          : {}),
+        page,
+        limit: 10,
+      });
+      setApps(res.data.items);
+      setSummary({
+        totalApplications: res.data.summary.totalApplications,
+        underReviewCount: res.data.summary.underReviewCount,
+        approvedCount: res.data.summary.approvedCount,
+      });
+      setTotalPages(res.data.pagination.totalPages);
+      setTotal(res.data.pagination.total);
+    } catch (err) {
+      showToast({
+        type: "error",
+        title: "Failed to load applications",
+        message: err instanceof ApiClientError ? err.message : "Network error",
+      });
+    } finally {
+      setLoading(false);
+    }
+  }, [page, search, statusFilter, sourceFilter, showToast]);
 
-  const underReviewCount = INITIAL_APPLICATIONS.filter(
-    (a) => a.status === "SUBMITTED" || a.status === "UNDER_REVIEW"
-  ).length;
-  const approvedCount = INITIAL_APPLICATIONS.filter(
-    (a) => a.status === "APPROVED" || a.status === "ENROLLED"
-  ).length;
+  useEffect(() => {
+    void fetchApplications();
+  }, [fetchApplications]);
 
   return (
     <SuperAdminShell>
@@ -74,19 +102,19 @@ export default function SuperAdminApplicationsPage() {
       <div className="mb-6 grid gap-4 sm:grid-cols-3">
         <StatCard
           label="Total Applications"
-          value={INITIAL_APPLICATIONS.length}
+          value={summary.totalApplications}
           icon={FileText}
           accent="blue"
         />
         <StatCard
           label="Pending / Under Review"
-          value={underReviewCount}
+          value={summary.underReviewCount}
           icon={Clock}
           accent="amber"
         />
         <StatCard
           label="Approved"
-          value={approvedCount}
+          value={summary.approvedCount}
           icon={CheckCircle2}
           accent="emerald"
         />
@@ -95,7 +123,10 @@ export default function SuperAdminApplicationsPage() {
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <SearchInput
           value={search}
-          onChange={setSearch}
+          onChange={(val) => {
+            setPage(1);
+            setSearch(val);
+          }}
           placeholder="Search student, application #, college, or course..."
           className="w-full sm:w-80"
         />
@@ -104,7 +135,10 @@ export default function SuperAdminApplicationsPage() {
             <FilterDropdown
               label="Source"
               value={sourceFilter}
-              onChange={setSourceFilter}
+              onChange={(val) => {
+                setPage(1);
+                setSourceFilter(val);
+              }}
               options={[
                 { label: "Direct Student", value: "DIRECT" },
                 { label: "Via Consultancy", value: "CONSULTANCY" },
@@ -114,7 +148,10 @@ export default function SuperAdminApplicationsPage() {
           <FilterDropdown
             label="Status"
             value={statusFilter}
-            onChange={setStatusFilter}
+            onChange={(val) => {
+              setPage(1);
+              setStatusFilter(val);
+            }}
             options={[
               { label: "Submitted", value: "SUBMITTED" },
               { label: "Under Review", value: "UNDER_REVIEW" },
@@ -126,9 +163,12 @@ export default function SuperAdminApplicationsPage() {
       </div>
 
       <DataTable
-        data={filtered}
+        loading={loading}
+        data={apps}
         rowKey={(r) => r.id}
         onRowClick={(r) => setSelected(r)}
+        emptyTitle="No applications found"
+        emptyDescription="Submitted student applications across colleges will appear here."
         columns={[
           {
             key: "num",
@@ -156,7 +196,7 @@ export default function SuperAdminApplicationsPage() {
                 {
                   key: "source",
                   header: "Source",
-                  render: (r: ApplicationRecord) => r.consultancyName ?? "Direct",
+                  render: (r: ApplicationItem) => r.consultancyName ?? "Direct",
                 },
               ]
             : []),
@@ -183,6 +223,12 @@ export default function SuperAdminApplicationsPage() {
           },
         ]}
       />
+      <Pagination
+        page={page}
+        totalPages={totalPages}
+        totalItems={total}
+        onPageChange={setPage}
+      />
 
       {selected && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
@@ -196,7 +242,8 @@ export default function SuperAdminApplicationsPage() {
                   <StatusBadge status={selected.status} />
                 </div>
                 <p className="text-xs text-slate-500">
-                  {selected.applicationNumber} &bull; Submitted {selected.submittedAt}
+                  {selected.applicationNumber} &bull; Submitted{" "}
+                  {new Date(selected.submittedAt).toLocaleDateString()}
                 </p>
               </div>
               <button
@@ -208,7 +255,6 @@ export default function SuperAdminApplicationsPage() {
               </button>
             </div>
 
-            {/* Visual Progress Tracker */}
             <div className="mb-6">
               <p className="mb-2.5 text-xs font-semibold uppercase tracking-wider text-slate-500">
                 Application Progress
@@ -275,4 +321,3 @@ export default function SuperAdminApplicationsPage() {
     </SuperAdminShell>
   );
 }
-

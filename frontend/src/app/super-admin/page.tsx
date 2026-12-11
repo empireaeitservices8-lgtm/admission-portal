@@ -19,9 +19,15 @@ import {
   StatusBadge,
   useToast,
 } from "@/components/ui";
-import { ApiClientError, collegesApi, usersApi } from "@/lib/api-client";
+import {
+  ApiClientError,
+  applicationsApi,
+  collegesApi,
+  paymentsApi,
+  usersApi,
+  type ApplicationItem,
+} from "@/lib/api-client";
 import { CONSULTANCY_ENABLED } from "@/lib/features";
-import { INITIAL_APPLICATIONS, INITIAL_PAYMENTS } from "@/lib/mock-admin-data";
 import type { AuthUser } from "@/types/auth";
 
 interface PendingConsultancyNotification {
@@ -57,12 +63,16 @@ export default function SuperAdminOverviewPage() {
     PendingConsultancyNotification[]
   >([]);
   const [totalUsers, setTotalUsers] = useState(0);
+  const [totalPayments, setTotalPayments] = useState(0);
+  const [recentApplications, setRecentApplications] = useState<ApplicationItem[]>([]);
+  const [loadingApplications, setLoadingApplications] = useState(true);
   const [loadingNotifications, setLoadingNotifications] = useState(true);
   const [confirmAction, setConfirmAction] = useState<PendingAction | null>(null);
   const [processingAction, setProcessingAction] = useState(false);
 
   const loadOverview = useCallback(async () => {
     setLoadingNotifications(true);
+    setLoadingApplications(true);
     try {
       const [
         activeColRes,
@@ -70,6 +80,8 @@ export default function SuperAdminOverviewPage() {
         pendingAdminsRes,
         consultanciesRes,
         usersRes,
+        paymentsRes,
+        applicationsRes,
       ] = await Promise.all([
         collegesApi.list({ isActive: true, limit: 1 }),
         collegesApi.list({ limit: 1 }),
@@ -78,6 +90,8 @@ export default function SuperAdminOverviewPage() {
           ? usersApi.listConsultancies({ isActive: false, limit: 10 })
           : Promise.resolve(null),
         usersApi.list({ limit: 1 }),
+        paymentsApi.list({ limit: 1 }),
+        applicationsApi.list({ limit: 5 }),
       ]);
       setActiveColleges(activeColRes.pagination.total);
       setTotalColleges(allColRes.pagination.total);
@@ -86,10 +100,13 @@ export default function SuperAdminOverviewPage() {
       setPendingConsultancyCount(consultanciesRes?.pagination.total ?? 0);
       setPendingConsultancies(consultanciesRes?.data ?? []);
       setTotalUsers(usersRes.pagination.total);
+      setTotalPayments(paymentsRes.data.summary.capturedAmount);
+      setRecentApplications(applicationsRes.data.items);
     } catch {
       // Keep defaults if offline
     } finally {
       setLoadingNotifications(false);
+      setLoadingApplications(false);
     }
   }, []);
 
@@ -165,7 +182,6 @@ export default function SuperAdminOverviewPage() {
   }
 
   const totalPendingNotifications = pendingAdminCount + pendingConsultancyCount;
-  const totalPayments = INITIAL_PAYMENTS.reduce((sum, p) => sum + p.amount, 0);
 
   return (
     <SuperAdminShell>
@@ -420,8 +436,11 @@ export default function SuperAdminOverviewPage() {
         </div>
 
         <DataTable
-          data={INITIAL_APPLICATIONS}
+          loading={loadingApplications}
+          data={recentApplications}
           rowKey={(row) => row.id}
+          emptyTitle="No applications yet"
+          emptyDescription="Recent student admission applications across colleges will appear here."
           columns={[
             {
               key: "number",
@@ -440,7 +459,11 @@ export default function SuperAdminOverviewPage() {
               header: "Status",
               render: (row) => <StatusBadge status={row.status} />,
             },
-            { key: "submittedAt", header: "Submitted", render: (row) => row.submittedAt },
+            {
+              key: "submittedAt",
+              header: "Submitted",
+              render: (row) => new Date(row.submittedAt).toLocaleDateString(),
+            },
           ]}
         />
       </div>

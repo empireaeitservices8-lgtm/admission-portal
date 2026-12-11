@@ -1,22 +1,57 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { X } from "lucide-react";
 import { ConsultancyShell } from "@/components/dashboards/ConsultancyShell";
-import { DataTable, PageHeader, SearchInput, StatusBadge } from "@/components/ui";
-import { INITIAL_APPLICATIONS, type ApplicationRecord } from "@/lib/mock-admin-data";
+import {
+  DataTable,
+  PageHeader,
+  Pagination,
+  SearchInput,
+  StatusBadge,
+  useToast,
+} from "@/components/ui";
+import {
+  ApiClientError,
+  applicationsApi,
+  type ApplicationItem,
+} from "@/lib/api-client";
 
 export default function ConsultancyApplicationsPage() {
+  const { showToast } = useToast();
+  const [apps, setApps] = useState<ApplicationItem[]>([]);
+  const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
-  const [selected, setSelected] = useState<ApplicationRecord | null>(null);
+  const [page, setPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
+  const [total, setTotal] = useState(0);
+  const [selected, setSelected] = useState<ApplicationItem | null>(null);
 
-  const apps = INITIAL_APPLICATIONS.filter(
-    (a) =>
-      a.consultancyName &&
-      (!search ||
-        a.studentName.toLowerCase().includes(search.toLowerCase()) ||
-        a.applicationNumber.toLowerCase().includes(search.toLowerCase()))
-  );
+  const fetchApplications = useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await applicationsApi.list({
+        ...(search ? { search } : {}),
+        page,
+        limit: 10,
+      });
+      setApps(res.data.items);
+      setTotalPages(res.data.pagination.totalPages);
+      setTotal(res.data.pagination.total);
+    } catch (err) {
+      showToast({
+        type: "error",
+        title: "Failed to load applications",
+        message: err instanceof ApiClientError ? err.message : "Network error",
+      });
+    } finally {
+      setLoading(false);
+    }
+  }, [page, search, showToast]);
+
+  useEffect(() => {
+    void fetchApplications();
+  }, [fetchApplications]);
 
   return (
     <ConsultancyShell>
@@ -32,15 +67,21 @@ export default function ConsultancyApplicationsPage() {
       <div className="mb-4">
         <SearchInput
           value={search}
-          onChange={setSearch}
+          onChange={(val) => {
+            setPage(1);
+            setSearch(val);
+          }}
           placeholder="Search student or application #..."
           className="w-full sm:w-80"
         />
       </div>
 
       <DataTable
+        loading={loading}
         data={apps}
         rowKey={(r) => r.id}
+        emptyTitle="No applications found"
+        emptyDescription="Submitted applications linked to your consultancy will appear here."
         columns={[
           { key: "num", header: "Application #", render: (r) => r.applicationNumber },
           { key: "student", header: "Student", render: (r) => r.studentName },
@@ -65,6 +106,12 @@ export default function ConsultancyApplicationsPage() {
             ),
           },
         ]}
+      />
+      <Pagination
+        page={page}
+        totalPages={totalPages}
+        totalItems={total}
+        onPageChange={setPage}
       />
 
       {selected && (
@@ -113,4 +160,3 @@ export default function ConsultancyApplicationsPage() {
     </ConsultancyShell>
   );
 }
-

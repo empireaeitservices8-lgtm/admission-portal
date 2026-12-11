@@ -1,44 +1,67 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { CheckCircle2, Clock, CreditCard, X } from "lucide-react";
 import { SuperAdminShell } from "@/components/dashboards/SuperAdminShell";
 import {
   DataTable,
   FilterDropdown,
   PageHeader,
+  Pagination,
   SearchInput,
   StatCard,
   StatusBadge,
+  useToast,
 } from "@/components/ui";
-import { INITIAL_PAYMENTS, type PaymentRecord } from "@/lib/mock-admin-data";
+import {
+  ApiClientError,
+  paymentsApi,
+  type PaymentItem,
+} from "@/lib/api-client";
 
 export default function SuperAdminPaymentsPage() {
+  const { showToast } = useToast();
+  const [payments, setPayments] = useState<PaymentItem[]>([]);
+  const [summary, setSummary] = useState({
+    totalAmount: 0,
+    capturedAmount: 0,
+    pendingCount: 0,
+  });
+  const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
-  const [selected, setSelected] = useState<PaymentRecord | null>(null);
+  const [page, setPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
+  const [total, setTotal] = useState(0);
+  const [selected, setSelected] = useState<PaymentItem | null>(null);
 
-  const filtered = useMemo(() => {
-    return INITIAL_PAYMENTS.filter((p) => {
-      const q = search.toLowerCase();
-      const matchesSearch =
-        !q ||
-        p.studentName.toLowerCase().includes(q) ||
-        p.bookingCode.toLowerCase().includes(q) ||
-        p.razorpayOrderId.toLowerCase().includes(q);
-      const matchesStatus = !statusFilter || p.status === statusFilter;
-      return matchesSearch && matchesStatus;
-    });
-  }, [search, statusFilter]);
+  const fetchPayments = useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await paymentsApi.list({
+        ...(search ? { search } : {}),
+        ...(statusFilter ? { status: statusFilter } : {}),
+        page,
+        limit: 10,
+      });
+      setPayments(res.data.items);
+      setSummary(res.data.summary);
+      setTotalPages(res.data.pagination.totalPages);
+      setTotal(res.data.pagination.total);
+    } catch (err) {
+      showToast({
+        type: "error",
+        title: "Failed to load payments",
+        message: err instanceof ApiClientError ? err.message : "Network error",
+      });
+    } finally {
+      setLoading(false);
+    }
+  }, [page, search, statusFilter, showToast]);
 
-  const totalAmount = INITIAL_PAYMENTS.reduce((sum, p) => sum + p.amount, 0);
-  const capturedAmount = INITIAL_PAYMENTS.filter((p) => p.status === "CAPTURED").reduce(
-    (sum, p) => sum + p.amount,
-    0
-  );
-  const pendingCount = INITIAL_PAYMENTS.filter(
-    (p) => p.status !== "CAPTURED" && p.status !== "REFUNDED"
-  ).length;
+  useEffect(() => {
+    void fetchPayments();
+  }, [fetchPayments]);
 
   return (
     <SuperAdminShell>
@@ -54,19 +77,19 @@ export default function SuperAdminPaymentsPage() {
       <div className="mb-6 grid gap-4 sm:grid-cols-3">
         <StatCard
           label="Total Payment Volume"
-          value={`INR ${totalAmount.toLocaleString("en-IN")}`}
+          value={`INR ${summary.totalAmount.toLocaleString("en-IN")}`}
           icon={CreditCard}
           accent="blue"
         />
         <StatCard
           label="Captured Settlements"
-          value={`INR ${capturedAmount.toLocaleString("en-IN")}`}
+          value={`INR ${summary.capturedAmount.toLocaleString("en-IN")}`}
           icon={CheckCircle2}
           accent="emerald"
         />
         <StatCard
           label="Pending / Authorized"
-          value={pendingCount}
+          value={summary.pendingCount}
           icon={Clock}
           accent="amber"
         />
@@ -75,14 +98,20 @@ export default function SuperAdminPaymentsPage() {
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <SearchInput
           value={search}
-          onChange={setSearch}
+          onChange={(val) => {
+            setPage(1);
+            setSearch(val);
+          }}
           placeholder="Search student, booking code, or order ID..."
           className="w-full sm:w-80"
         />
         <FilterDropdown
           label="Status"
           value={statusFilter}
-          onChange={setStatusFilter}
+          onChange={(val) => {
+            setPage(1);
+            setStatusFilter(val);
+          }}
           options={[
             { label: "Captured", value: "CAPTURED" },
             { label: "Authorized", value: "AUTHORIZED" },
@@ -93,9 +122,12 @@ export default function SuperAdminPaymentsPage() {
       </div>
 
       <DataTable
-        data={filtered}
+        loading={loading}
+        data={payments}
         rowKey={(r) => r.id}
         onRowClick={(r) => setSelected(r)}
+        emptyTitle="No payment records found"
+        emptyDescription="Gateway booking fee transactions will appear here."
         columns={[
           {
             key: "booking",
@@ -119,8 +151,18 @@ export default function SuperAdminPaymentsPage() {
             header: "Status",
             render: (r) => <StatusBadge status={r.status} />,
           },
-          { key: "paidAt", header: "Timestamp", render: (r) => r.paidAt },
+          {
+            key: "paidAt",
+            header: "Timestamp",
+            render: (r) => new Date(r.paidAt).toLocaleString(),
+          },
         ]}
+      />
+      <Pagination
+        page={page}
+        totalPages={totalPages}
+        totalItems={total}
+        onPageChange={setPage}
       />
 
       {selected && (
@@ -132,7 +174,8 @@ export default function SuperAdminPaymentsPage() {
                   Payment {selected.razorpayOrderId}
                 </h3>
                 <p className="text-xs text-slate-500">
-                  Booking {selected.bookingCode} &bull; {selected.paidAt}
+                  Booking {selected.bookingCode} &bull;{" "}
+                  {new Date(selected.paidAt).toLocaleString()}
                 </p>
               </div>
               <button
@@ -177,4 +220,3 @@ export default function SuperAdminPaymentsPage() {
     </SuperAdminShell>
   );
 }
-

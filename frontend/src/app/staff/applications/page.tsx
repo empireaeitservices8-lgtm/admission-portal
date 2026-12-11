@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { StaffShell } from "@/components/dashboards/StaffShell";
 import {
   DataTable,
@@ -9,32 +9,62 @@ import {
   StatusBadge,
   useToast,
 } from "@/components/ui";
-import { INITIAL_STAFF_STUDENTS, type StaffStudentRecord } from "@/lib/mock-admin-data";
+import {
+  ApiClientError,
+  applicationsApi,
+  type ApplicationItem,
+} from "@/lib/api-client";
 
 export default function StaffApplicationsPage() {
   const { showToast } = useToast();
-  const [students, setStudents] = useState<StaffStudentRecord[]>(
-    INITIAL_STAFF_STUDENTS.filter((s) => s.assignedStaffId === "staff_1")
-  );
-  const [activeStudent, setActiveStudent] = useState<StaffStudentRecord | null>(
-    students[0] ?? null
-  );
+  const [applications, setApplications] = useState<ApplicationItem[]>([]);
+  const [activeApp, setActiveApp] = useState<ApplicationItem | null>(null);
+  const [loading, setLoading] = useState(true);
   const [noteInput, setNoteInput] = useState("");
+  const [saving, setSaving] = useState(false);
 
-  function handleAddNote(e: React.FormEvent) {
+  const fetchApplications = useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await applicationsApi.list({ limit: 50 });
+      setApplications(res.data.items);
+      setActiveApp((prev) => {
+        if (!prev) return res.data.items[0] ?? null;
+        return res.data.items.find((item) => item.id === prev.id) ?? res.data.items[0] ?? null;
+      });
+    } catch (err) {
+      showToast({
+        type: "error",
+        title: "Failed to load applications",
+        message: err instanceof ApiClientError ? err.message : "Network error",
+      });
+    } finally {
+      setLoading(false);
+    }
+  }, [showToast]);
+
+  useEffect(() => {
+    void fetchApplications();
+  }, [fetchApplications]);
+
+  async function handleAddNote(e: React.FormEvent) {
     e.preventDefault();
-    if (!activeStudent || !noteInput.trim()) return;
-    const updatedNotes = [noteInput.trim(), ...activeStudent.notes];
-    setStudents((prev) =>
-      prev.map((s) =>
-        s.id === activeStudent.id
-          ? { ...s, notes: updatedNotes, lastFollowUp: "2026-12-08" }
-          : s
-      )
-    );
-    setActiveStudent({ ...activeStudent, notes: updatedNotes });
-    setNoteInput("");
-    showToast({ type: "success", title: "Follow-up note saved" });
+    if (!activeApp || !noteInput.trim()) return;
+    setSaving(true);
+    try {
+      await applicationsApi.addNote(activeApp.id, { note: noteInput.trim() });
+      setNoteInput("");
+      showToast({ type: "success", title: "Follow-up note saved" });
+      await fetchApplications();
+    } catch (err) {
+      showToast({
+        type: "error",
+        title: "Failed to save note",
+        message: err instanceof ApiClientError ? err.message : "Network error",
+      });
+    } finally {
+      setSaving(false);
+    }
   }
 
   return (
@@ -51,29 +81,39 @@ export default function StaffApplicationsPage() {
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="lg:col-span-2">
           <DataTable
-            data={students}
+            loading={loading}
+            data={applications}
             rowKey={(r) => r.id}
-            onRowClick={(r) => setActiveStudent(r)}
+            onRowClick={(r) => setActiveApp(r)}
+            emptyTitle="No assigned applications"
+            emptyDescription="Applications assigned to you will appear here."
             columns={[
-              { key: "name", header: "Student", render: (r) => r.name },
-              { key: "course", header: "Course", render: (r) => r.targetCourse },
+              { key: "name", header: "Student", render: (r) => r.studentName },
+              { key: "course", header: "Course", render: (r) => r.courseName },
               {
                 key: "status",
                 header: "Application",
-                render: (r) => <StatusBadge status={r.applicationStatus} />,
+                render: (r) => <StatusBadge status={r.status} />,
               },
-              { key: "followUp", header: "Last Follow-Up", render: (r) => r.lastFollowUp },
+              {
+                key: "followUp",
+                header: "Last Follow-Up",
+                render: (r) =>
+                  r.lastFollowUpAt
+                    ? new Date(r.lastFollowUpAt).toLocaleDateString()
+                    : "-",
+              },
             ]}
           />
         </div>
 
         <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
-          {activeStudent ? (
+          {activeApp ? (
             <>
               <h3 className="text-base font-semibold text-slate-900">
-                Follow-Up Notes: {activeStudent.name}
+                Follow-Up Notes: {activeApp.studentName}
               </h3>
-              <p className="mt-0.5 text-xs text-slate-500">{activeStudent.targetCourse}</p>
+              <p className="mt-0.5 text-xs text-slate-500">{activeApp.courseName}</p>
 
               <form onSubmit={handleAddNote} className="mt-4 space-y-3">
                 <FormInput
@@ -85,21 +125,29 @@ export default function StaffApplicationsPage() {
                 />
                 <button
                   type="submit"
-                  className="w-full rounded-lg bg-blue-600 px-3 py-2 text-sm font-medium text-white hover:bg-blue-700"
+                  disabled={saving}
+                  className="w-full rounded-lg bg-blue-600 px-3 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-60"
                 >
-                  Save Note
+                  {saving ? "Saving..." : "Save Note"}
                 </button>
               </form>
 
               <ul className="mt-5 space-y-2.5">
-                {activeStudent.notes.map((n, idx) => (
-                  <li
-                    key={idx}
-                    className="rounded-lg border border-slate-100 bg-slate-50 p-3 text-xs text-slate-700"
-                  >
-                    {n}
-                  </li>
-                ))}
+                {activeApp.notes.length === 0 ? (
+                  <li className="text-xs text-slate-400">No follow-up notes yet.</li>
+                ) : (
+                  activeApp.notes.map((n) => (
+                    <li
+                      key={n.id}
+                      className="rounded-lg border border-slate-100 bg-slate-50 p-3 text-xs text-slate-700"
+                    >
+                      <p>{n.note}</p>
+                      <p className="mt-1 text-[11px] text-slate-400">
+                        {n.authorName} &bull; {new Date(n.createdAt).toLocaleString()}
+                      </p>
+                    </li>
+                  ))
+                )}
               </ul>
             </>
           ) : (
@@ -110,4 +158,3 @@ export default function StaffApplicationsPage() {
     </StaffShell>
   );
 }
-

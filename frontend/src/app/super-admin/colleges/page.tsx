@@ -33,6 +33,7 @@ import {
   ApiClientError,
   collegesApi,
   usersApi,
+  type CollegeCatalogItem,
   type CollegeDetailsItem,
   type CollegeInput,
   type CollegeItem,
@@ -201,7 +202,7 @@ export default function SuperAdminCollegesPage() {
   });
   const [adminOptions, setAdminOptions] = useState<AuthUser[]>([]);
   const [adminSearchLoading, setAdminSearchLoading] = useState(false);
-  const [nameSuggestions, setNameSuggestions] = useState<CollegeItem[]>([]);
+  const [nameSuggestions, setNameSuggestions] = useState<CollegeCatalogItem[]>([]);
   const [showNameSuggestions, setShowNameSuggestions] = useState(false);
   const [searchingNames, setSearchingNames] = useState(false);
   const [deptRows, setDeptRows] = useState<
@@ -279,7 +280,7 @@ export default function SuperAdminCollegesPage() {
   const searchUploadedColleges = useCallback(async (q: string) => {
     setSearchingNames(true);
     try {
-      const res = await collegesApi.list({
+      const res = await collegesApi.searchCatalog({
         ...(q.trim() ? { search: q.trim() } : {}),
         limit: 12,
       });
@@ -291,6 +292,45 @@ export default function SuperAdminCollegesPage() {
       setSearchingNames(false);
     }
   }, []);
+
+  function selectCatalogCollege(item: CollegeCatalogItem) {
+    setShowNameSuggestions(false);
+    setForm((prev) => ({
+      ...prev,
+      name: item.name,
+      code: item.code,
+      city: item.city,
+      state: item.state,
+      country: item.country || "India",
+      accreditation: item.accreditation ?? "",
+      website: item.website ?? "",
+      isActive: true,
+    }));
+    setDeptRows(
+      Array.isArray(item.departments)
+        ? item.departments.map((d) => ({ name: d.name, code: d.code }))
+        : []
+    );
+    setCourseRows(
+      Array.isArray(item.courses) && item.courses.length > 0
+        ? item.courses.map((c) => ({
+            name: c.name,
+            code: c.code,
+            degreeType: c.degreeType || "Undergraduate",
+            durationYears: String(c.durationYears || 3),
+            intakeCapacity: String(c.intakeCapacity || 60),
+            tuitionFee: String(c.tuitionFee ?? 50000),
+            bookingFee: String(c.bookingFee ?? 10000),
+            isActive: true,
+          }))
+        : []
+    );
+    showToast({
+      type: "info",
+      title: "Auto-filled college details",
+      message: `Loaded ${item.name} from uploaded catalog. Review and click Create College to add it.`,
+    });
+  }
 
   useEffect(() => {
     void fetchColleges();
@@ -435,17 +475,23 @@ export default function SuperAdminCollegesPage() {
       }));
     const validCourses = courseRows
       .filter((c) => c.name.trim())
-      .map((c) => ({
-        ...(c.id ? { id: c.id } : {}),
-        name: c.name.trim(),
-        ...(c.code.trim() ? { code: c.code.trim() } : {}),
-        degreeType: c.degreeType,
-        durationYears: Number(c.durationYears) || 3,
-        intakeCapacity: Number(c.intakeCapacity) || 60,
-        tuitionFee: Number(c.tuitionFee) || 50000,
-        bookingFee: Number(c.bookingFee) || 10000,
-        isActive: c.isActive,
-      }));
+      .map((c) => {
+        const duration = Number(c.durationYears);
+        const intake = Number(c.intakeCapacity);
+        const tuition = c.tuitionFee.trim() === "" ? 50000 : Number(c.tuitionFee);
+        const booking = c.bookingFee.trim() === "" ? 10000 : Number(c.bookingFee);
+        return {
+          ...(c.id ? { id: c.id } : {}),
+          name: c.name.trim(),
+          ...(c.code.trim() ? { code: c.code.trim() } : {}),
+          degreeType: c.degreeType,
+          durationYears: Number.isFinite(duration) && duration >= 1 ? duration : 3,
+          intakeCapacity: Number.isFinite(intake) && intake >= 1 ? intake : 60,
+          tuitionFee: Number.isFinite(tuition) && tuition >= 0 ? tuition : 50000,
+          bookingFee: Number.isFinite(booking) && booking >= 0 ? booking : 10000,
+          isActive: c.isActive,
+        };
+      });
 
     try {
       if (editingCollege) {
@@ -482,11 +528,23 @@ export default function SuperAdminCollegesPage() {
       setModalOpen(false);
       void fetchColleges();
     } catch (err) {
-      showToast({
-        type: "error",
-        title: "Save failed",
-        message: err instanceof ApiClientError ? err.message : "Could not save college",
-      });
+      if (err instanceof ApiClientError) {
+        const detailText = err.details
+          ?.slice(0, 3)
+          .map((d) => `${d.path.replace(/^body\./, "")}: ${d.message}`)
+          .join(" • ");
+        showToast({
+          type: "error",
+          title: "Save failed",
+          message: detailText ? `${err.message} — ${detailText}` : err.message,
+        });
+      } else {
+        showToast({
+          type: "error",
+          title: "Save failed",
+          message: "Could not save college",
+        });
+      }
     } finally {
       setSaving(false);
     }
@@ -1160,14 +1218,7 @@ export default function SuperAdminCollegesPage() {
                               <button
                                 key={item.id}
                                 type="button"
-                                onClick={() => {
-                                  void openEditModal(item);
-                                  showToast({
-                                    type: "info",
-                                    title: "Loaded existing college",
-                                    message: `Loaded ${item.name} with its courses and departments`,
-                                  });
-                                }}
+                                onClick={() => selectCatalogCollege(item)}
                                 className="flex w-full items-center justify-between px-3 py-2 text-left text-sm hover:bg-blue-50"
                               >
                                 <div className="min-w-0">
