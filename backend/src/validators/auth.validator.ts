@@ -171,7 +171,7 @@ export const studentOtpVerifySchema = z.object({
     .object({
       email: z.string().trim().email().toLowerCase().optional(),
       phone: studentPhoneRule.optional(),
-      otp: z.string().trim().regex(/^\d{6}$/, "OTP must be a 6-digit code"),
+      otp: z.string().trim().regex(/^\d{4}$/, "OTP must be a 4-digit code"),
     })
     .refine((data) => Boolean(data.email || data.phone), {
       message: "Either email or phone is required",

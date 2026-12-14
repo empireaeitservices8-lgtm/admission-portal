@@ -118,9 +118,9 @@ describe("Auth & User Management Integration", () => {
     });
     assert.equal(otpReq.status, 200);
     const devOtp = String(otpReq.json.data?.devOtp);
-    assert.match(devOtp, /^\d{6}$/);
+    assert.match(devOtp, /^\d{4}$/);
 
-    const badOtp = devOtp === "000000" ? "111111" : "000000";
+    const badOtp = devOtp === "0000" ? "1111" : "0000";
     const failVerify = await api("/auth/student/otp/verify", {
       method: "POST",
       body: { email: studentEmail, otp: badOtp },

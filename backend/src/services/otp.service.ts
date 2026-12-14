@@ -16,9 +16,9 @@ const OTP_KEY_PREFIX = "auth:student:otp:";
 // Graceful in-memory fallback when Redis is not running locally
 const memoryOtpStore = new Map<string, OtpRecord>();
 
-function generateSixDigitOtp(): string {
-  // Temporary fixed OTP for testing; restore crypto.randomInt(100000, 1000000) when SMS/email delivery is enabled
-  return "123456";
+function generateFourDigitOtp(): string {
+  // Temporary fixed OTP for testing; restore crypto.randomInt(1000, 10000) when SMS/email delivery is enabled
+  return "1234";
 }
 
 async function readOtpRecord(key: string): Promise<OtpRecord | null> {
@@ -76,7 +76,7 @@ export async function issueStudentOtp(userId: string): Promise<{
   otp: string;
   expiresInSeconds: number;
 }> {
-  const otp = generateSixDigitOtp();
+  const otp = generateFourDigitOtp();
   const record: OtpRecord = {
     otpHash: hashToken(otp),
     attempts: 0,

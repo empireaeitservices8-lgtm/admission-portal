@@ -37,8 +37,8 @@ Base URL: `http://localhost:4000/api/v1`
 | `POST` | `/auth/college-admin/login` | Public | College Admin portal login |
 | `POST` | `/auth/consultancy/login` | Public | Consultancy Admin portal login |
 | `POST` | `/auth/staff/login` | Public | Consultancy Staff portal login |
-| `POST` | `/auth/student/otp/request` | Public | Request 6-digit OTP for student login (email or phone) |
-| `POST` | `/auth/student/otp/verify` | Public | Verify 6-digit OTP and issue JWT access/refresh tokens |
+| `POST` | `/auth/student/otp/request` | Public | Request 4-digit OTP for student login (email or phone) |
+| `POST` | `/auth/student/otp/verify` | Public | Verify 4-digit OTP and issue JWT access/refresh tokens |
 | `POST` | `/auth/refresh` | Public | Rotate refresh token and issue new token pair |
 | `POST` | `/auth/logout` | Authenticated | Revoke refresh token & blacklist access token |
 | `POST` | `/auth/forgot-password` | Public | Request password reset token |

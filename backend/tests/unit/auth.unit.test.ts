@@ -96,12 +96,12 @@ describe("Password & Token Services", () => {
     assert.throws(() => verifyAccessToken(refresh.token), AppError);
   });
 
-  it("issues and verifies single-use 6-digit student OTPs", async () => {
+  it("issues and verifies single-use 4-digit student OTPs", async () => {
     const { otp } = await issueStudentOtp("stu_otp_1");
-    assert.match(otp, /^\d{6}$/);
+    assert.match(otp, /^\d{4}$/);
 
-    const wrong = await verifyStudentOtp("stu_otp_1", "000000");
-    if (otp !== "000000") {
+    const wrong = await verifyStudentOtp("stu_otp_1", "0000");
+    if (otp !== "0000") {
       assert.equal(wrong.valid, false);
       assert.equal(wrong.reason, "MISMATCH");
     }
@@ -208,7 +208,7 @@ describe("RBAC & Resource Scope Middlewares", () => {
   });
 });
 
-describe("Student Mobile OTP (123456) & Profile Registration (Mocked DB)", () => {
+describe("Student Mobile OTP (1234) & Profile Registration (Mocked DB)", () => {
   const originalDescriptors = {
     user: Object.getOwnPropertyDescriptor(prisma, "user"),
     auditLog: Object.getOwnPropertyDescriptor(prisma, "auditLog"),
@@ -277,17 +277,17 @@ describe("Student Mobile OTP (123456) & Profile Registration (Mocked DB)", () =>
     assert.equal(rejectedTerms.success, false);
   });
 
-  it("allows OTP request for unregistered phone with 123456 and returns USER_NOT_FOUND on verify", async () => {
+  it("allows OTP request for unregistered phone with 1234 and returns USER_NOT_FOUND on verify", async () => {
     mockPrismaDelegates({
       user: { findFirst: async () => null },
     });
 
     const otpReq = await requestStudentOtpLogin({ phone: "+91 98765 43210" });
     assert.equal(otpReq.message, "OTP sent successfully");
-    assert.equal(otpReq.devOtp, "123456");
+    assert.equal(otpReq.devOtp, "1234");
 
     await assert.rejects(
-      () => verifyStudentOtpLogin({ phone: "+91 98765 43210", otp: "123456" }),
+      () => verifyStudentOtpLogin({ phone: "+91 98765 43210", otp: "1234" }),
       (err: unknown) =>
         err instanceof AppError &&
         err.statusCode === 404 &&
@@ -295,7 +295,7 @@ describe("Student Mobile OTP (123456) & Profile Registration (Mocked DB)", () =>
     );
   });
 
-  it("logs in a registered student with OTP 123456", async () => {
+  it("logs in a registered student with OTP 1234", async () => {
     const now = new Date();
     const mockStudentUser = {
       id: "stu_user_1",
@@ -324,11 +324,11 @@ describe("Student Mobile OTP (123456) & Profile Registration (Mocked DB)", () =>
     });
 
     const otpReq = await requestStudentOtpLogin({ phone: "+91 98765 43210" });
-    assert.equal(otpReq.devOtp, "123456");
+    assert.equal(otpReq.devOtp, "1234");
 
     const loginRes = await verifyStudentOtpLogin({
       phone: "+91 98765 43210",
-      otp: "123456",
+      otp: "1234",
     });
     assert.equal(loginRes.user.id, "stu_user_1");
     assert.equal(loginRes.user.phone, "+919876543210");
