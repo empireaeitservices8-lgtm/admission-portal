@@ -25,6 +25,16 @@ const STATUS_OPTIONS = [
   { label: "Expired", value: "EXPIRED" },
 ];
 
+function formatDateTime(value: string | Date | null | undefined): string {
+  if (!value) return "—";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "—";
+  return date.toLocaleString("en-IN", {
+    dateStyle: "medium",
+    timeStyle: "short",
+  });
+}
+
 export default function CollegeBlockedSeatsPage() {
   const { showToast } = useToast();
   const [blockedSeats, setBlockedSeats] = useState<BlockedSeatItem[]>([]);
@@ -134,7 +144,6 @@ export default function CollegeBlockedSeatsPage() {
             render: (r) => r.course.name,
           },
           {
-<<<<<<< Updated upstream
             key: "quota",
             header: "Quota & Seats Left",
             render: (r) => (
@@ -167,11 +176,6 @@ export default function CollegeBlockedSeatsPage() {
             key: "expiresAt",
             header: "Hold Expires",
             render: (r) => formatDateTime(r.expiresAt),
-=======
-            key: "blockedBy",
-            header: "Blocked By",
-            render: (r) => r.consultancy?.name ?? "Direct Student",
->>>>>>> Stashed changes
           },
           {
             key: "status",
