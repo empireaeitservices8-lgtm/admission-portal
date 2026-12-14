@@ -22,12 +22,27 @@ const envSchema = z.object({
     .enum(["true", "false"])
     .default("false")
     .transform((v) => v === "true"),
+  OTP_FIXED_VALUE: z
+    .string()
+    .trim()
+    .regex(/^\d{4}$/, "OTP_FIXED_VALUE must be a 4-digit code")
+    .optional()
+    .or(z.literal("").transform(() => undefined)),
+  OTP_EXPIRY_MINUTES: z.coerce.number().int().positive().default(5),
+  OTP_MAX_ATTEMPTS: z.coerce.number().int().positive().default(5),
+  OTP_RESEND_LIMIT: z.coerce.number().int().positive().default(5),
+  OTP_RESEND_WINDOW_MINUTES: z.coerce.number().int().positive().default(5),
 });
 
 const parsed = envSchema.safeParse(process.env);
 
 if (!parsed.success) {
   console.error("Invalid environment configuration:", parsed.error.flatten().fieldErrors);
+  process.exit(1);
+}
+
+if (parsed.data.NODE_ENV === "production" && parsed.data.OTP_FIXED_VALUE) {
+  console.error("Invalid environment configuration: OTP_FIXED_VALUE is forbidden in production");
   process.exit(1);
 }
 

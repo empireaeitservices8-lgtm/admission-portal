@@ -5,7 +5,11 @@ import { env } from "../config/env";
 import { prisma } from "../config/database";
 import { AppError } from "../utils/appError";
 import { hashToken } from "./password.service";
-import type { JwtAccessPayload, JwtRefreshPayload } from "../types/auth.types";
+import type {
+  JwtAccessPayload,
+  JwtRefreshPayload,
+  JwtStudentRegistrationPayload,
+} from "../types/auth.types";
 
 function parseDurationToMs(duration: string): number {
   const match = /^(\d+)([smhd])$/.exec(duration.trim());
@@ -83,6 +87,44 @@ export function verifyRefreshToken(token: string): JwtRefreshPayload {
   } catch (err) {
     if (err instanceof AppError) throw err;
     throw new AppError("Invalid or expired refresh token", 401, "INVALID_REFRESH_TOKEN");
+  }
+}
+
+export function signStudentRegistrationToken(phone: string): {
+  token: string;
+  expiresIn: string;
+} {
+  const jti = crypto.randomUUID();
+  const payload: JwtStudentRegistrationPayload = {
+    phone,
+    purpose: "student_registration",
+    jti,
+    type: "registration",
+  };
+  const expiresIn = "15m";
+  const token = jwt.sign(payload, env.JWT_SECRET, { expiresIn });
+  return { token, expiresIn };
+}
+
+export function verifyStudentRegistrationToken(token: string): JwtStudentRegistrationPayload {
+  try {
+    const decoded = jwt.verify(token, env.JWT_SECRET) as JwtStudentRegistrationPayload;
+    if (
+      decoded.type !== "registration" ||
+      decoded.purpose !== "student_registration" ||
+      !decoded.phone ||
+      !decoded.jti
+    ) {
+      throw new AppError("Invalid registration token", 401, "INVALID_REGISTRATION_TOKEN");
+    }
+    return decoded;
+  } catch (err) {
+    if (err instanceof AppError) throw err;
+    throw new AppError(
+      "Invalid or expired registration token",
+      401,
+      "INVALID_REGISTRATION_TOKEN"
+    );
   }
 }
 

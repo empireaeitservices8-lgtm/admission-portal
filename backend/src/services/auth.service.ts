@@ -15,17 +15,12 @@ import {
   revokeAllUserRefreshTokens,
   revokeRefreshToken,
   rotateRefreshToken,
+  signAccessToken,
+  signStudentRegistrationToken,
 } from "./token.service";
 
 function normalizePhone(phone: string): string {
   return phone.replace(/[\s()-]/g, "").trim();
-}
-
-function buildStudentOtpKey(input: { email?: string; phone?: string }): string {
-  if (input.email) {
-    return `email:${input.email.trim().toLowerCase()}`;
-  }
-  return `phone:${normalizePhone(input.phone ?? "")}`;
 }
 
 function sanitizeUser(user: {
@@ -74,20 +69,22 @@ function sanitizeUser(user: {
   };
 }
 
-export async function registerStudent(input: {
-  fullName: string;
-  phone: string;
-  email?: string;
-  state?: string;
-  district?: string;
-  preferredCourse?: string;
-  termsAccepted?: boolean;
-}) {
+export async function registerStudent(
+  verifiedPhone: string,
+  input: {
+    fullName: string;
+    email?: string;
+    state?: string;
+    district?: string;
+    preferredCourse?: string;
+    termsAccepted?: boolean;
+  }
+) {
   const email = input.email?.trim().toLowerCase() || undefined;
-  const phone = normalizePhone(input.phone);
+  const phone = normalizePhone(verifiedPhone);
 
   if (!phone) {
-    throw new AppError("Phone number is required", 400, "MISSING_CREDENTIALS");
+    throw new AppError("Verified phone number is required", 400, "MISSING_CREDENTIALS");
   }
 
   if (email) {
@@ -99,19 +96,11 @@ export async function registerStudent(input: {
     }
   }
 
-  if (phone) {
-    const rawPhone = input.phone?.trim();
-    const existingPhone = await prisma.user.findFirst({
-      where: {
-        OR: [
-          { phone },
-          ...(rawPhone && rawPhone !== phone ? [{ phone: rawPhone }] : []),
-        ],
-      },
-    });
-    if (existingPhone) {
-      throw new AppError("Phone number is already registered", 409, "PHONE_EXISTS");
-    }
+  const existingPhone = await prisma.user.findFirst({
+    where: { phone },
+  });
+  if (existingPhone) {
+    throw new AppError("Phone number is already registered", 409, "PHONE_EXISTS");
   }
 
   const user = await prisma.$transaction(async (tx) => {
@@ -148,16 +137,18 @@ export async function registerStudent(input: {
     return tx.user.findUniqueOrThrow({
       where: { id: createdUser.id },
       include: {
-        studentProfile: { select: { id: true } },
+        studentProfile: {
+          select: { id: true, state: true, district: true, preferredCourse: true },
+        },
       },
     });
   });
 
-  const tokens = await issueTokenPair(user);
+  const access = signAccessToken(user);
 
   return {
-    user: sanitizeUser(user),
-    ...tokens,
+    phone,
+    token: access.token,
   };
 }
 
@@ -507,22 +498,15 @@ export async function login(
   };
 }
 
-export async function requestStudentOtpLogin(input: {
-  email?: string;
-  phone?: string;
-}) {
-  const normalizedPhone = input.phone ? normalizePhone(input.phone) : undefined;
+export async function requestStudentOtpLogin(input: { phone: string }) {
+  const normalizedPhone = normalizePhone(input.phone);
   const user = await prisma.user.findFirst({
     where: {
       role: UserRole.STUDENT,
-      ...(input.email
-        ? { email: input.email }
-        : {
-            OR: [
-              { phone: normalizedPhone },
-              ...(input.phone && input.phone !== normalizedPhone ? [{ phone: input.phone }] : []),
-            ],
-          }),
+      OR: [
+        { phone: normalizedPhone },
+        ...(input.phone !== normalizedPhone ? [{ phone: input.phone }] : []),
+      ],
     },
   });
 
@@ -530,8 +514,15 @@ export async function requestStudentOtpLogin(input: {
     throw new AppError("Your account has been deactivated", 403, "ACCOUNT_INACTIVE");
   }
 
-  const otpKey = buildStudentOtpKey(input);
-  const { otp, expiresInSeconds } = await issueStudentOtp(otpKey);
+  if (env.NODE_ENV === "production") {
+    throw new AppError(
+      "SMS provider is not configured for production OTP delivery",
+      503,
+      "SMS_NOT_CONFIGURED"
+    );
+  }
+
+  const { otp, expiresInSeconds } = await issueStudentOtp(normalizedPhone);
 
   if (user) {
     await prisma.auditLog.create({
@@ -540,48 +531,54 @@ export async function requestStudentOtpLogin(input: {
         action: "STUDENT_OTP_REQUESTED",
         entityType: "User",
         entityId: user.id,
-        metadata: { channel: input.email ? "EMAIL" : "SMS" },
+        metadata: { channel: "SMS" },
       },
     });
   }
 
   return {
-    message: "OTP sent successfully",
-    expiresInSeconds,
-    ...(env.NODE_ENV !== "production" ? { devOtp: otp } : {}),
+    phone: normalizedPhone,
+    expiresIn: expiresInSeconds,
+    developmentOtp: otp,
   };
 }
 
-export async function verifyStudentOtpLogin(input: {
-  email?: string;
-  phone?: string;
-  otp: string;
-}) {
-  const otpKey = buildStudentOtpKey(input);
-  const verification = await verifyStudentOtp(otpKey, input.otp);
+export async function verifyStudentOtpLogin(input: { phone: string; otp: string }) {
+  const normalizedPhone = normalizePhone(input.phone);
+  const verification = await verifyStudentOtp(normalizedPhone, input.otp);
+
   if (!verification.valid) {
     if (verification.reason === "TOO_MANY_ATTEMPTS") {
+      throw new AppError("Maximum OTP attempts exceeded.", 429, "OTP_ATTEMPTS_EXCEEDED");
+    }
+    if (verification.reason === "OTP_EXPIRED") {
       throw new AppError(
-        "Too many failed OTP attempts. Please request a new OTP.",
-        429,
-        "OTP_ATTEMPTS_EXCEEDED"
+        "OTP has expired. Please request a new OTP.",
+        400,
+        "OTP_EXPIRED"
       );
     }
-    throw new AppError("Invalid or expired OTP", 401, "INVALID_OTP");
+    if (verification.reason === "OTP_NOT_FOUND") {
+      throw new AppError(
+        "OTP not found. Please request a new OTP.",
+        400,
+        "OTP_NOT_FOUND"
+      );
+    }
+    throw new AppError(
+      "Invalid OTP. Please enter the correct OTP.",
+      400,
+      "INVALID_OTP"
+    );
   }
 
-  const normalizedPhone = input.phone ? normalizePhone(input.phone) : undefined;
   const user = await prisma.user.findFirst({
     where: {
       role: UserRole.STUDENT,
-      ...(input.email
-        ? { email: input.email }
-        : {
-            OR: [
-              { phone: normalizedPhone },
-              ...(input.phone && input.phone !== normalizedPhone ? [{ phone: input.phone }] : []),
-            ],
-          }),
+      OR: [
+        { phone: normalizedPhone },
+        ...(input.phone !== normalizedPhone ? [{ phone: input.phone }] : []),
+      ],
     },
     include: {
       managedColleges: { select: { id: true, name: true, code: true, isActive: true } },
@@ -592,12 +589,22 @@ export async function verifyStudentOtpLogin(input: {
         },
         take: 1,
       },
-      studentProfile: { select: { id: true } },
+      studentProfile: {
+        select: { id: true, state: true, district: true, preferredCourse: true },
+      },
     },
   });
 
-  if (!user) {
-    throw new AppError("User not found", 404, "USER_NOT_FOUND");
+  if (!user || !user.studentProfile) {
+    const regToken = signStudentRegistrationToken(normalizedPhone);
+    return {
+      isRegister: false,
+      message: "OTP verified successfully. Please complete registration.",
+      data: {
+        phone: normalizedPhone,
+        token: regToken.token,
+      },
+    };
   }
 
   if (!user.isActive) {
@@ -608,7 +615,6 @@ export async function verifyStudentOtpLogin(input: {
     where: { id: user.id },
     data: {
       lastLoginAt: new Date(),
-      ...(input.email && !user.emailVerified ? { emailVerified: true } : {}),
     },
     include: {
       managedColleges: { select: { id: true, name: true, code: true, isActive: true } },
@@ -619,7 +625,9 @@ export async function verifyStudentOtpLogin(input: {
         },
         take: 1,
       },
-      studentProfile: { select: { id: true } },
+      studentProfile: {
+        select: { id: true, state: true, district: true, preferredCourse: true },
+      },
     },
   });
 
@@ -632,11 +640,15 @@ export async function verifyStudentOtpLogin(input: {
     },
   });
 
-  const tokens = await issueTokenPair(updatedUser);
+  const access = signAccessToken(updatedUser);
 
   return {
-    user: sanitizeUser(updatedUser),
-    ...tokens,
+    isRegister: true,
+    message: "OTP verified successfully",
+    data: {
+      phone: normalizedPhone,
+      token: access.token,
+    },
   };
 }
 

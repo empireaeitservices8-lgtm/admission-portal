@@ -1,6 +1,9 @@
 import { Router } from "express";
 import * as authController from "../controllers/auth.controller";
-import { authenticate } from "../middlewares/auth.middleware";
+import {
+  authenticate,
+  authenticateStudentRegistration,
+} from "../middlewares/auth.middleware";
 import { requireConsultancyEnabled } from "../middlewares/feature.middleware";
 import { validate } from "../middlewares/validate.middleware";
 import {
@@ -20,9 +23,16 @@ import {
 
 const router = Router();
 
-// Public registration (students, consultancies, & colleges)
+// Public registration (students require verified OTP registration token; consultancies & colleges)
 router.post(
   "/register/student",
+  authenticateStudentRegistration,
+  validate(registerStudentSchema),
+  authController.registerStudent
+);
+router.post(
+  "/student/register",
+  authenticateStudentRegistration,
   validate(registerStudentSchema),
   authController.registerStudent
 );
@@ -55,9 +65,14 @@ router.post(
   authController.staffLogin
 );
 
-// Student OTP login (request + verify)
+// Student OTP login (request/send + verify)
 router.post(
   "/student/otp/request",
+  validate(studentOtpRequestSchema),
+  authController.requestStudentOtp
+);
+router.post(
+  "/student/otp/send",
   validate(studentOtpRequestSchema),
   authController.requestStudentOtp
 );
