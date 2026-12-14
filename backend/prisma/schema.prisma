@@ -614,3 +614,17 @@ model AuditLog {
   @@map("audit_logs")
 }
 
+model StudentOtp {
+  id        String    @id @default(cuid())
+  phone     String    @db.VarChar(20)
+  otpHash   String    @db.VarChar(255)
+  attempts  Int       @default(0)
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([phone, createdAt])
+  @@index([phone, usedAt])
+  @@map("student_otps")
+}
+

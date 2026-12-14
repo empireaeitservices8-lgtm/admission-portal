@@ -3,7 +3,10 @@ import { UserRole } from "@prisma/client";
 import { prisma } from "../config/database";
 import { env } from "../config/env";
 import { isAccessTokenBlacklisted } from "../config/redis";
-import { verifyAccessToken } from "../services/token.service";
+import {
+  verifyAccessToken,
+  verifyStudentRegistrationToken,
+} from "../services/token.service";
 import { AppError } from "../utils/appError";
 
 export async function authenticate(
@@ -90,6 +93,30 @@ export async function authenticate(
       studentId: user.studentProfile?.id ?? null,
     };
 
+    next();
+  } catch (err) {
+    next(err);
+  }
+}
+
+export function authenticateStudentRegistration(
+  req: Request,
+  _res: Response,
+  next: NextFunction
+): void {
+  try {
+    const authHeader = req.headers.authorization;
+    if (!authHeader || !authHeader.startsWith("Bearer ")) {
+      throw new AppError("Registration token required", 401, "UNAUTHORIZED");
+    }
+
+    const token = authHeader.slice(7).trim();
+    if (!token) {
+      throw new AppError("Registration token required", 401, "UNAUTHORIZED");
+    }
+
+    const payload = verifyStudentRegistrationToken(token);
+    req.registrationPhone = payload.phone;
     next();
   } catch (err) {
     next(err);

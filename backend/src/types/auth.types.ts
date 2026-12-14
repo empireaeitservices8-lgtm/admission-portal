@@ -18,6 +18,15 @@ export interface JwtRefreshPayload {
   exp?: number;
 }
 
+export interface JwtStudentRegistrationPayload {
+  phone: string;
+  purpose: "student_registration";
+  jti: string;
+  type: "registration";
+  iat?: number;
+  exp?: number;
+}
+
 export interface AuthenticatedUser {
   id: string;
   email: string | null;
@@ -37,6 +46,7 @@ declare global {
   namespace Express {
     interface Request {
       user?: AuthenticatedUser;
+      registrationPhone?: string;
     }
   }
 }

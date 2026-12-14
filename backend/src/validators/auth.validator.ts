@@ -18,7 +18,6 @@ export const registerStudentSchema = z.object({
   body: z
     .object({
       fullName: z.string().trim().min(2).max(150),
-      phone: studentPhoneRule,
       email: z
         .string()
         .trim()
@@ -156,25 +155,17 @@ export const updateProfileSchema = z.object({
 });
 
 export const studentOtpRequestSchema = z.object({
-  body: z
-    .object({
-      email: z.string().trim().email().toLowerCase().optional(),
-      phone: studentPhoneRule.optional(),
-    })
-    .refine((data) => Boolean(data.email || data.phone), {
-      message: "Either email or phone is required",
-    }),
+  body: z.object({
+    phone: studentPhoneRule,
+  }),
 });
 
 export const studentOtpVerifySchema = z.object({
-  body: z
-    .object({
-      email: z.string().trim().email().toLowerCase().optional(),
-      phone: studentPhoneRule.optional(),
-      otp: z.string().trim().regex(/^\d{4}$/, "OTP must be a 4-digit code"),
-    })
-    .refine((data) => Boolean(data.email || data.phone), {
-      message: "Either email or phone is required",
+  body: z.object({
+    phone: studentPhoneRule,
+    otp: z.string().trim().regex(/^[0-9]{4}$/, {
+      message: "OTP must be a 4-digit code",
     }),
+  }),
 });
 
