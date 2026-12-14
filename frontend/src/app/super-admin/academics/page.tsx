@@ -25,6 +25,19 @@ import {
 
 type ViewMode = "courses" | "inventory";
 
+function getQuotaSeatsLabel(
+  course: CourseItem,
+  quotaType: "MANAGEMENT" | "NRI"
+): string {
+  const matching = (course.seatQuotas ?? []).filter(
+    (q) => q.quotaType === quotaType
+  );
+  if (matching.length === 0) return "—";
+  const available = matching.reduce((sum, q) => sum + q.availableSeats, 0);
+  const total = matching.reduce((sum, q) => sum + q.totalSeats, 0);
+  return `${available}/${total}`;
+}
+
 export default function SuperAdminAcademicsPage() {
   const { showToast } = useToast();
   const [view, setView] = useState<ViewMode>("courses");
@@ -55,6 +68,17 @@ export default function SuperAdminAcademicsPage() {
   const [courseFormOpen, setCourseFormOpen] = useState(false);
   const [editingCourse, setEditingCourse] = useState<CourseItem | null>(null);
   const [savingCourse, setSavingCourse] = useState(false);
+
+  // Set Management & NRI Seats modal
+  const [quotaModalCourse, setQuotaModalCourse] = useState<CourseItem | null>(null);
+  const [quotaAcademicYear, setQuotaAcademicYear] = useState("2026-27");
+  const [managementSeats, setManagementSeats] = useState("");
+  const [nriSeats, setNriSeats] = useState("");
+  const [savingQuotas, setSavingQuotas] = useState(false);
+
+  // Inline seat edit in Seat Inventory tab
+  const [editingQuotaId, setEditingQuotaId] = useState<string | null>(null);
+  const [editingQuotaSeats, setEditingQuotaSeats] = useState("");
   const [courseForm, setCourseForm] = useState({
     name: "",
     code: "",
@@ -225,6 +249,123 @@ export default function SuperAdminAcademicsPage() {
     setCourseFormOpen(true);
   }
 
+  function syncQuotaInputsForYear(course: CourseItem, year: string) {
+    const quotas = course.seatQuotas ?? [];
+    const mgmt = quotas.find(
+      (q) => q.quotaType === "MANAGEMENT" && q.academicYear === year
+    );
+    const nri = quotas.find(
+      (q) => q.quotaType === "NRI" && q.academicYear === year
+    );
+    setManagementSeats(mgmt ? String(mgmt.totalSeats) : "");
+    setNriSeats(nri ? String(nri.totalSeats) : "");
+  }
+
+  function openQuotaModal(course: CourseItem) {
+    const defaultYear = course.seatQuotas?.[0]?.academicYear ?? "2026-27";
+    setQuotaModalCourse(course);
+    setQuotaAcademicYear(defaultYear);
+    syncQuotaInputsForYear(course, defaultYear);
+  }
+
+  async function handleSaveCourseQuotas(e: React.FormEvent) {
+    e.preventDefault();
+    if (!quotaModalCourse) return;
+
+    const year = quotaAcademicYear.trim();
+    if (!year) {
+      showToast({ type: "error", title: "Academic year is required" });
+      return;
+    }
+
+    const entries: Array<{ quotaType: "MANAGEMENT" | "NRI"; value: string }> = [
+      { quotaType: "MANAGEMENT", value: managementSeats.trim() },
+      { quotaType: "NRI", value: nriSeats.trim() },
+    ];
+
+    const toSave = entries.filter((item) => item.value !== "");
+    if (toSave.length === 0) {
+      showToast({
+        type: "error",
+        title: "Enter at least one seat count",
+        message: "Provide Management seats, NRI seats, or both.",
+      });
+      return;
+    }
+
+    for (const item of toSave) {
+      const n = Number(item.value);
+      if (!Number.isInteger(n) || n < 1 || n > 2000) {
+        showToast({
+          type: "error",
+          title: `Invalid ${item.quotaType} seat count`,
+          message: "Seat count must be a whole number between 1 and 2000.",
+        });
+        return;
+      }
+    }
+
+    setSavingQuotas(true);
+    try {
+      const existingQuotas = quotaModalCourse.seatQuotas ?? [];
+      for (const item of toSave) {
+        const totalSeats = Number(item.value);
+        const existing = existingQuotas.find(
+          (q) => q.quotaType === item.quotaType && q.academicYear === year
+        );
+        if (existing) {
+          await academicsApi.updateSeatQuota(existing.id, { totalSeats });
+        } else {
+          await academicsApi.createSeatQuota({
+            courseId: quotaModalCourse.id,
+            academicYear: year,
+            quotaType: item.quotaType,
+            totalSeats,
+          });
+        }
+      }
+
+      showToast({
+        type: "success",
+        title: "Seat quotas saved",
+        message: `Updated Management / NRI seats for ${quotaModalCourse.name}.`,
+      });
+      setQuotaModalCourse(null);
+      if (selectedCollegeId) {
+        await loadCoursesForCollege(selectedCollegeId);
+      }
+      await loadMainTable();
+    } catch (err) {
+      showToast({
+        type: "error",
+        title: "Failed to save seats",
+        message: err instanceof ApiClientError ? err.message : "Could not update quotas",
+      });
+    } finally {
+      setSavingQuotas(false);
+    }
+  }
+
+  async function handleSaveInlineQuota(id: string) {
+    const seats = Number(editingQuotaSeats);
+    if (!Number.isInteger(seats) || seats < 1 || seats > 2000) {
+      showToast({ type: "error", title: "Enter a valid seat count (1–2000)" });
+      return;
+    }
+    try {
+      await academicsApi.updateSeatQuota(id, { totalSeats: seats });
+      setEditingQuotaId(null);
+      showToast({ type: "success", title: "Seat count updated" });
+      await loadMainTable();
+    } catch (err) {
+      showToast({
+        type: "error",
+        title: "Update failed",
+        message: err instanceof ApiClientError ? err.message : "Could not update seats",
+      });
+    }
+  }
+
   async function handleSaveCourse(e: React.FormEvent) {
     e.preventDefault();
     const targetCollegeId = editingCourse?.collegeId ?? selectedCollegeId;
@@ -389,22 +530,59 @@ export default function SuperAdminAcademicsPage() {
           columns={[
             {
               key: "name",
-              header: "Course",
+              header: "Course & College",
               render: (r) => (
-                <div>
+                <div className="max-w-sm">
                   <p className="font-medium text-slate-900">{r.name}</p>
-                  <p className="text-xs text-slate-500">
-                    {r.code} &bull; {r.degreeType} ({r.durationYears} yrs)
+                  <p className="truncate text-xs text-slate-500" title={r.college.name}>
+                    {r.college.name} &bull; {r.code}
                   </p>
                 </div>
               ),
             },
-            { key: "college", header: "College", render: (r) => r.college.name },
-            { key: "intake", header: "Intake", render: (r) => r.intakeCapacity },
             {
-              key: "tuitionFee",
-              header: "Tuition Fee",
-              render: (r) => `INR ${Number(r.tuitionFee).toLocaleString("en-IN")}`,
+              key: "intake",
+              header: "Intake & Fee",
+              render: (r) => (
+                <div>
+                  <p className="text-sm font-medium text-slate-800">
+                    {r.intakeCapacity} seats
+                  </p>
+                  <p className="text-xs text-slate-500">
+                    INR {Number(r.tuitionFee).toLocaleString("en-IN")}
+                  </p>
+                </div>
+              ),
+            },
+            {
+              key: "quotas",
+              header: "Mgmt / NRI Seats",
+              render: (r) => {
+                const mgmt = getQuotaSeatsLabel(r, "MANAGEMENT");
+                const nri = getQuotaSeatsLabel(r, "NRI");
+                return (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span
+                      className={`inline-flex items-center rounded-md px-2 py-0.5 text-xs font-medium ${
+                        mgmt === "—"
+                          ? "bg-slate-100 text-slate-500"
+                          : "bg-blue-50 text-blue-700"
+                      }`}
+                    >
+                      Mgmt: {mgmt}
+                    </span>
+                    <span
+                      className={`inline-flex items-center rounded-md px-2 py-0.5 text-xs font-medium ${
+                        nri === "—"
+                          ? "bg-slate-100 text-slate-500"
+                          : "bg-violet-50 text-violet-700"
+                      }`}
+                    >
+                      NRI: {nri}
+                    </span>
+                  </div>
+                );
+              },
             },
             {
               key: "status",
@@ -415,13 +593,22 @@ export default function SuperAdminAcademicsPage() {
               key: "actions",
               header: "Actions",
               render: (r) => (
-                <button
-                  type="button"
-                  onClick={() => openEditCourse(r)}
-                  className="text-xs font-medium text-blue-600 hover:underline"
-                >
-                  Edit
-                </button>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => openQuotaModal(r)}
+                    className="rounded-md bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-700 hover:bg-emerald-100"
+                  >
+                    Set Seats
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openEditCourse(r)}
+                    className="rounded-md bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-200"
+                  >
+                    Edit
+                  </button>
+                </div>
               ),
             },
           ]}
@@ -432,16 +619,80 @@ export default function SuperAdminAcademicsPage() {
           data={quotas}
           rowKey={(r) => r.id}
           columns={[
-            { key: "college", header: "College", render: (r) => r.course.college.name },
-            { key: "course", header: "Course", render: (r) => r.course.name },
+            {
+              key: "course",
+              header: "Course & College",
+              render: (r) => (
+                <div className="max-w-sm">
+                  <p className="font-medium text-slate-900">{r.course.name}</p>
+                  <p className="truncate text-xs text-slate-500" title={r.course.college.name}>
+                    {r.course.college.name}
+                  </p>
+                </div>
+              ),
+            },
             {
               key: "quota",
-              header: "Quota",
-              render: (r) => <StatusBadge status={r.quotaType} variant="info" />,
+              header: "Quota & Year",
+              render: (r) => (
+                <div className="flex items-center gap-2">
+                  <StatusBadge status={r.quotaType} variant="info" />
+                  <span className="text-xs text-slate-500">{r.academicYear}</span>
+                </div>
+              ),
             },
-            { key: "total", header: "Total", render: (r) => r.totalSeats },
-            { key: "available", header: "Available", render: (r) => r.availableSeats },
+            {
+              key: "total",
+              header: "Seats (Avail / Total)",
+              render: (r) =>
+                editingQuotaId === r.id ? (
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="number"
+                      min={1}
+                      max={2000}
+                      value={editingQuotaSeats}
+                      onChange={(e) => setEditingQuotaSeats(e.target.value)}
+                      className="w-20 rounded border border-slate-300 px-2 py-1 text-xs"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => void handleSaveInlineQuota(r.id)}
+                      className="text-xs font-medium text-blue-600 hover:underline"
+                    >
+                      Save
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEditingQuotaId(null)}
+                      className="text-xs text-slate-500 hover:underline"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                ) : (
+                  <span className="text-sm font-medium text-slate-800">
+                    {r.availableSeats} / {r.totalSeats}
+                  </span>
+                ),
+            },
             { key: "booked", header: "Booked", render: (r) => r.bookedSeats },
+            {
+              key: "actions",
+              header: "Actions",
+              render: (r) => (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingQuotaId(r.id);
+                    setEditingQuotaSeats(String(r.totalSeats));
+                  }}
+                  className="rounded-md bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-200"
+                >
+                  Update Seats
+                </button>
+              ),
+            },
           ]}
         />
       )}
@@ -554,6 +805,7 @@ export default function SuperAdminAcademicsPage() {
                         <th className="px-4 py-3">Intake</th>
                         <th className="px-4 py-3">Tuition Fee</th>
                         <th className="px-4 py-3">Booking Fee</th>
+                        <th className="px-4 py-3">Mgmt / NRI</th>
                         <th className="px-4 py-3">Status</th>
                         <th className="px-4 py-3">Action</th>
                       </tr>
@@ -596,6 +848,10 @@ export default function SuperAdminAcademicsPage() {
                             <td className="px-4 py-3 text-slate-700">
                               INR {Number(course.bookingFee).toLocaleString("en-IN")}
                             </td>
+                            <td className="px-4 py-3 text-xs text-slate-700">
+                              <div>Mgmt: {getQuotaSeatsLabel(course, "MANAGEMENT")}</div>
+                              <div>NRI: {getQuotaSeatsLabel(course, "NRI")}</div>
+                            </td>
                             <td className="px-4 py-3">
                               <StatusBadge
                                 status={course.isActive ? "ACTIVE" : "INACTIVE"}
@@ -605,13 +861,22 @@ export default function SuperAdminAcademicsPage() {
                               className="px-4 py-3"
                               onClick={(e) => e.stopPropagation()}
                             >
-                              <button
-                                type="button"
-                                onClick={() => openEditCourse(course)}
-                                className="text-xs font-medium text-blue-600 hover:underline"
-                              >
-                                Edit
-                              </button>
+                              <div className="flex items-center gap-3">
+                                <button
+                                  type="button"
+                                  onClick={() => openQuotaModal(course)}
+                                  className="text-xs font-medium text-emerald-700 hover:underline"
+                                >
+                                  Set Seats
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => openEditCourse(course)}
+                                  className="text-xs font-medium text-blue-600 hover:underline"
+                                >
+                                  Edit
+                                </button>
+                              </div>
                             </td>
                           </tr>
                         );
@@ -736,6 +1001,78 @@ export default function SuperAdminAcademicsPage() {
                     : editingCourse
                       ? "Save Changes"
                       : "Create Course"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+      {/* Set Management & NRI Seats Modal */}
+      {quotaModalCourse && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl">
+            <div className="mb-4 flex items-center justify-between">
+              <div>
+                <h3 className="text-lg font-semibold text-slate-900">
+                  Set Management &amp; NRI Seats
+                </h3>
+                <p className="text-xs text-slate-500">
+                  {quotaModalCourse.college.name} &bull; {quotaModalCourse.name}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setQuotaModalCourse(null)}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveCourseQuotas} className="space-y-4">
+              <FormInput
+                label="Academic Year"
+                placeholder="e.g. 2026-27"
+                value={quotaAcademicYear}
+                onChange={(e) => {
+                  const year = e.target.value;
+                  setQuotaAcademicYear(year);
+                  syncQuotaInputsForYear(quotaModalCourse, year.trim());
+                }}
+                required
+              />
+              <FormInput
+                label="Management Seats Count"
+                type="number"
+                min={1}
+                max={2000}
+                placeholder="e.g. 20 (leave blank to skip)"
+                value={managementSeats}
+                onChange={(e) => setManagementSeats(e.target.value)}
+              />
+              <FormInput
+                label="NRI Seats Count"
+                type="number"
+                min={1}
+                max={2000}
+                placeholder="e.g. 10 (leave blank to skip)"
+                value={nriSeats}
+                onChange={(e) => setNriSeats(e.target.value)}
+              />
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setQuotaModalCourse(null)}
+                  className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingQuotas}
+                  className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-60"
+                >
+                  {savingQuotas ? "Saving..." : "Save Seats"}
                 </button>
               </div>
             </form>
