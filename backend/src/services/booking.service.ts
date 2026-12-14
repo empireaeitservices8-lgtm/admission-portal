@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { BookingStatus, Prisma, SeatHoldStatus, UserRole } from "@prisma/client";
+import { BookingStatus, PaymentStatus, Prisma, SeatHoldStatus, UserRole } from "@prisma/client";
 import { prisma } from "../config/database";
 import type { AuthenticatedUser } from "../types/auth.types";
 import { AppError } from "../utils/appError";
@@ -480,32 +480,65 @@ export async function blockSeatForStudent(
       where: {
         seatQuotaId: quota.id,
         status: SeatHoldStatus.ACTIVE,
-        expiresAt: { lt: now },
+        expiresAt: { lte: now },
       },
-      select: { id: true },
+      include: {
+        booking: {
+          select: {
+            id: true,
+            status: true,
+            payments: {
+              where: { status: PaymentStatus.CAPTURED },
+              select: { id: true },
+            },
+          },
+        },
+      },
     });
 
-    if (expiredHolds.length > 0) {
-      const expiredIds = expiredHolds.map((h) => h.id);
-      await tx.seatHold.updateMany({
-        where: { id: { in: expiredIds } },
+    for (const expiredHold of expiredHolds) {
+      if (
+        expiredHold.booking &&
+        (expiredHold.booking.status === BookingStatus.CONFIRMED ||
+          expiredHold.booking.payments.length > 0)
+      ) {
+        continue;
+      }
+
+      const holdTransition = await tx.seatHold.updateMany({
+        where: {
+          id: expiredHold.id,
+          status: SeatHoldStatus.ACTIVE,
+          expiresAt: { lte: now },
+        },
         data: { status: SeatHoldStatus.EXPIRED },
       });
-      await tx.seatBooking.updateMany({
+
+      if (holdTransition.count !== 1) {
+        continue;
+      }
+
+      if (expiredHold.booking) {
+        await tx.seatBooking.updateMany({
+          where: {
+            id: expiredHold.booking.id,
+            status: BookingStatus.PENDING_PAYMENT,
+          },
+          data: {
+            status: BookingStatus.CANCELLED,
+            cancelledAt: now,
+          },
+        });
+      }
+
+      await tx.seatQuota.updateMany({
         where: {
-          seatHoldId: { in: expiredIds },
-          status: BookingStatus.PENDING_PAYMENT,
+          id: quota.id,
+          heldSeats: { gte: 1 },
         },
         data: {
-          status: BookingStatus.CANCELLED,
-          cancelledAt: now,
-        },
-      });
-      await tx.seatQuota.update({
-        where: { id: quota.id },
-        data: {
-          availableSeats: { increment: expiredHolds.length },
-          heldSeats: { decrement: Math.min(quota.heldSeats, expiredHolds.length) },
+          availableSeats: { increment: 1 },
+          heldSeats: { decrement: 1 },
           version: { increment: 1 },
         },
       });
@@ -620,14 +653,21 @@ export async function cancelMyBooking(
   const cancelled = await prisma.$transaction(async (tx) => {
     const booking = await tx.seatBooking.findFirst({
       where: { id: bookingId, studentId },
-      include: { seatHold: true },
+      include: {
+        seatHold: true,
+        payments: {
+          where: { status: PaymentStatus.CAPTURED },
+          select: { id: true },
+        },
+      },
     });
 
     if (!booking) {
       throw new AppError("Booking not found", 404, "BOOKING_NOT_FOUND");
     }
 
-    if (booking.status !== BookingStatus.PENDING_PAYMENT) {
+    const hasCapturedPayment = booking.payments.length > 0;
+    if (booking.status !== BookingStatus.PENDING_PAYMENT || hasCapturedPayment) {
       throw new AppError(
         "Only pending bookings can be cancelled",
         400,
@@ -636,31 +676,63 @@ export async function cancelMyBooking(
     }
 
     const now = new Date();
-    const updatedBooking = await tx.seatBooking.update({
-      where: { id: booking.id },
+    let seatRestored = false;
+
+    if (booking.seatHold) {
+      if (booking.seatHold.status !== SeatHoldStatus.ACTIVE) {
+        throw new AppError(
+          "Only pending bookings can be cancelled",
+          400,
+          "CANNOT_CANCEL_BOOKING"
+        );
+      }
+
+      const holdUpdate = await tx.seatHold.updateMany({
+        where: {
+          id: booking.seatHold.id,
+          status: SeatHoldStatus.ACTIVE,
+        },
+        data: { status: SeatHoldStatus.RELEASED },
+      });
+
+      if (holdUpdate.count !== 1) {
+        throw new AppError(
+          "Only pending bookings can be cancelled",
+          400,
+          "CANNOT_CANCEL_BOOKING"
+        );
+      }
+      seatRestored = true;
+    }
+
+    const bookingUpdate = await tx.seatBooking.updateMany({
+      where: {
+        id: booking.id,
+        status: BookingStatus.PENDING_PAYMENT,
+      },
       data: {
         status: BookingStatus.CANCELLED,
         cancelledAt: now,
       },
-      include: studentBookingInclude,
     });
 
-    if (booking.seatHold && booking.seatHold.status === SeatHoldStatus.ACTIVE) {
-      await tx.seatHold.update({
-        where: { id: booking.seatHold.id },
-        data: { status: SeatHoldStatus.RELEASED },
-      });
+    if (bookingUpdate.count !== 1) {
+      throw new AppError(
+        "Only pending bookings can be cancelled",
+        400,
+        "CANNOT_CANCEL_BOOKING"
+      );
+    }
 
-      const quota = await tx.seatQuota.findUnique({
-        where: { id: booking.seatQuotaId },
-        select: { heldSeats: true },
-      });
-
-      await tx.seatQuota.update({
-        where: { id: booking.seatQuotaId },
+    if (seatRestored) {
+      await tx.seatQuota.updateMany({
+        where: {
+          id: booking.seatQuotaId,
+          heldSeats: { gte: 1 },
+        },
         data: {
           availableSeats: { increment: 1 },
-          ...(quota && quota.heldSeats > 0 ? { heldSeats: { decrement: 1 } } : {}),
+          heldSeats: { decrement: 1 },
           version: { increment: 1 },
         },
       });
@@ -675,7 +747,10 @@ export async function cancelMyBooking(
       },
     });
 
-    return updatedBooking;
+    return tx.seatBooking.findUniqueOrThrow({
+      where: { id: booking.id },
+      include: studentBookingInclude,
+    });
   });
 
   return formatStudentBookingResponse(cancelled);

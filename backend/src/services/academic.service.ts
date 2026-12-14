@@ -411,41 +411,69 @@ export async function updateSeatQuota(
   id: string,
   input: { academicYear?: string; totalSeats?: number }
 ) {
-  const existing = await prisma.seatQuota.findUnique({
-    where: { id },
-    include: { course: { select: { collegeId: true } } },
-  });
-  if (!existing) {
-    throw new AppError("Seat quota not found", 404, "SEAT_QUOTA_NOT_FOUND");
-  }
-  if (
-    actor.role === UserRole.COLLEGE_ADMIN &&
-    !actor.collegeIds.includes(existing.course.collegeId)
-  ) {
-    throw new AppError("You can only manage your assigned college", 403, "FORBIDDEN");
-  }
+  return prisma.$transaction(async (tx) => {
+    const existing = await tx.seatQuota.findUnique({
+      where: { id },
+      include: { course: { select: { collegeId: true } } },
+    });
+    if (!existing) {
+      throw new AppError("Seat quota not found", 404, "SEAT_QUOTA_NOT_FOUND");
+    }
+    if (
+      actor.role === UserRole.COLLEGE_ADMIN &&
+      !actor.collegeIds.includes(existing.course.collegeId)
+    ) {
+      throw new AppError("You can only manage your assigned college", 403, "FORBIDDEN");
+    }
 
-  const nextTotal = input.totalSeats ?? existing.totalSeats;
-  const nextAvailable = Math.max(0, nextTotal - existing.bookedSeats - existing.heldSeats);
+    const allocatedSeats = existing.bookedSeats + existing.heldSeats;
+    const nextTotal = input.totalSeats ?? existing.totalSeats;
+    if (nextTotal < allocatedSeats) {
+      throw new AppError(
+        `Total seats (${nextTotal}) cannot be less than currently held and booked seats (${allocatedSeats})`,
+        400,
+        "INVALID_TOTAL_SEATS"
+      );
+    }
 
-  return prisma.seatQuota.update({
-    where: { id },
-    data: {
-      ...(input.academicYear !== undefined ? { academicYear: input.academicYear } : {}),
-      ...(input.totalSeats !== undefined
-        ? { totalSeats: nextTotal, availableSeats: nextAvailable }
-        : {}),
-    },
-    include: {
-      course: {
-        select: {
-          id: true,
-          name: true,
-          code: true,
-          college: { select: { id: true, name: true, code: true } },
+    const nextAvailable = nextTotal - allocatedSeats;
+    const updated = await tx.seatQuota.updateMany({
+      where: {
+        id,
+        version: existing.version,
+        bookedSeats: existing.bookedSeats,
+        heldSeats: existing.heldSeats,
+      },
+      data: {
+        ...(input.academicYear !== undefined ? { academicYear: input.academicYear } : {}),
+        ...(input.totalSeats !== undefined
+          ? { totalSeats: nextTotal, availableSeats: nextAvailable }
+          : {}),
+        version: { increment: 1 },
+      },
+    });
+
+    if (updated.count !== 1) {
+      throw new AppError(
+        "Seat quota inventory changed concurrently. Please refresh and try again.",
+        409,
+        "SEAT_QUOTA_CONFLICT"
+      );
+    }
+
+    return tx.seatQuota.findUniqueOrThrow({
+      where: { id },
+      include: {
+        course: {
+          select: {
+            id: true,
+            name: true,
+            code: true,
+            college: { select: { id: true, name: true, code: true } },
+          },
         },
       },
-    },
+    });
   });
 }
 

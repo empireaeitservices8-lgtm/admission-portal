@@ -3,6 +3,10 @@ import { connectDatabase, disconnectDatabase } from "./config/database";
 import { env } from "./config/env";
 import { connectRedis, disconnectRedis } from "./config/redis";
 import { logger } from "./utils/logger";
+import {
+  startStudentExpiryScheduler,
+  stopStudentExpiryScheduler,
+} from "./services/studentBookingExpiry.service";
 
 async function startServer() {
   try {
@@ -17,8 +21,18 @@ async function startServer() {
       logger.info(`SeatBlock backend listening on port ${env.PORT}`);
     });
 
+    const schedulerEnabled = process.env.ENABLE_STUDENT_EXPIRY_SCHEDULER === "true";
+    if (schedulerEnabled) {
+      startStudentExpiryScheduler();
+    } else {
+      logger.warn(
+        "Student expiry scheduler is integrated in server.ts but kept disabled by default until shared inventory concurrency fixes in booking.service.ts and academic.service.ts are completed"
+      );
+    }
+
     const shutdown = async (signal: string) => {
       logger.info(`Received ${signal}. Shutting down gracefully...`);
+      stopStudentExpiryScheduler();
       server.close(async () => {
         await disconnectRedis();
         await disconnectDatabase();
