@@ -576,16 +576,11 @@ export default function SuperAdminAcademicsPage() {
             },
             {
               key: "intake",
-              header: "Intake & Fee",
+              header: "Intake",
               render: (r) => (
-                <div>
-                  <p className="text-sm font-medium text-slate-800">
-                    {r.intakeCapacity} seats
-                  </p>
-                  <p className="text-xs text-slate-500">
-                    INR {Number(r.tuitionFee).toLocaleString("en-IN")}
-                  </p>
-                </div>
+                <span className="text-sm font-medium text-slate-800">
+                  {r.intakeCapacity} seats
+                </span>
               ),
             },
             {
@@ -847,7 +842,6 @@ export default function SuperAdminAcademicsPage() {
                         </th>
                         <th className="px-4 py-3">Course</th>
                         <th className="px-4 py-3">Intake</th>
-                        <th className="px-4 py-3">Tuition Fee</th>
                         <th className="px-4 py-3">Booking Fee</th>
                         <th className="px-4 py-3">Mgmt / NRI</th>
                         <th className="px-4 py-3">Status</th>
@@ -884,9 +878,6 @@ export default function SuperAdminAcademicsPage() {
                             </td>
                             <td className="px-4 py-3 text-slate-700">
                               {course.intakeCapacity}
-                            </td>
-                            <td className="px-4 py-3 text-slate-700">
-                              INR {Number(course.tuitionFee).toLocaleString("en-IN")}
                             </td>
                             <td className="px-4 py-3 text-slate-700">
                               INR {Number(course.bookingFee).toLocaleString("en-IN")}
@@ -1003,15 +994,6 @@ export default function SuperAdminAcademicsPage() {
                 required
               />
               <FormInput
-                label="Tuition Fee (INR)"
-                type="number"
-                value={courseForm.tuitionFee}
-                onChange={(e) =>
-                  setCourseForm({ ...courseForm, tuitionFee: e.target.value })
-                }
-                required
-              />
-              <FormInput
                 label="Booking Fee (INR)"
                 type="number"
                 value={courseForm.bookingFee}
@@ -1124,7 +1106,7 @@ export default function SuperAdminAcademicsPage() {
                     onChange={(e) => setManagementSeats(e.target.value)}
                   />
                   <FormInput
-                    label="Management Fee (INR)"
+                    label="Management Blocking Fee (INR)"
                     type="number"
                     min={0}
                     placeholder="e.g. 50000"
@@ -1152,7 +1134,7 @@ export default function SuperAdminAcademicsPage() {
                     onChange={(e) => setNriSeats(e.target.value)}
                   />
                   <FormInput
-                    label="NRI Fee (INR)"
+                    label="NRI Blocking Fee (INR)"
                     type="number"
                     min={0}
                     placeholder="e.g. 200000"
@@ -1165,7 +1147,7 @@ export default function SuperAdminAcademicsPage() {
               <div className="flex items-center gap-2.5 rounded-xl bg-slate-50 px-3.5 py-2.5 text-xs text-slate-600">
                 <Info className="h-4 w-4 shrink-0 text-blue-600" />
                 <span>
-                  Fees are per seat and applicable only for the selected quota.
+                  Blocking fees are per seat and applicable only for the selected quota.
                 </span>
               </div>
 
