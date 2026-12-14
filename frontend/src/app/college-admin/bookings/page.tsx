@@ -26,13 +26,14 @@ const STATUS_OPTIONS = [
   { label: "Expired", value: "EXPIRED" },
 ];
 
-function formatDateTime(value: string | Date | null | undefined) {
+function formatDateTime(value: string | Date | null | undefined): string {
   if (!value) return "—";
-
-  return new Intl.DateTimeFormat("en-IN", {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "—";
+  return date.toLocaleString("en-IN", {
     dateStyle: "medium",
     timeStyle: "short",
-  }).format(new Date(value));
+  });
 }
 
 export default function CollegeBlockedSeatsPage() {

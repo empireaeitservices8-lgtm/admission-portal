@@ -11,6 +11,7 @@ let baseUrl = "";
 const suffix = Date.now().toString(36);
 
 const studentEmail = `student.${suffix}@seatblock.test`;
+const studentPhone = `9${String(Date.now()).slice(-9)}`;
 const consultancyAdminEmail = `consultancy.${suffix}@seatblock.test`;
 const staffEmail = `staff.${suffix}@seatblock.test`;
 const collegeAdminEmail = `collegeadmin.${suffix}@seatblock.test`;
@@ -79,75 +80,133 @@ after(async () => {
   if (createdUserIds.length > 0) {
     await prisma.user.deleteMany({ where: { id: { in: createdUserIds } } });
   }
+  await prisma.studentOtp.deleteMany({ where: { phone: studentPhone } });
   await new Promise<void>((resolve) => server.close(() => resolve()));
   await disconnectDatabase();
 });
 
 describe("Auth & User Management Integration", () => {
-  it("registers a student and logs in", async () => {
-    const reg = await api("/auth/register/student", {
+  it("verifies OTP for new student, blocks dashboard with registration token, then registers via /student/register", async () => {
+    const otpReq = await api("/auth/student/otp/send", {
       method: "POST",
+      body: { phone: studentPhone },
+    });
+    assert.equal(otpReq.status, 200);
+    assert.equal(otpReq.json.data?.developmentOtp, "1234");
+    assert.equal(otpReq.json.data?.expiresIn, 300);
+
+    // Reject 3, 5, 6 digit OTPs
+    for (const badLen of ["123", "12345", "123456"]) {
+      const badLenRes = await api("/auth/student/otp/verify", {
+        method: "POST",
+        body: { phone: studentPhone, otp: badLen },
+      });
+      assert.equal(badLenRes.status, 400);
+    }
+
+    // Wrong 4-digit OTP -> 400 INVALID_OTP
+    const failVerify = await api("/auth/student/otp/verify", {
+      method: "POST",
+      body: { phone: studentPhone, otp: "9999" },
+    });
+    assert.equal(failVerify.status, 400);
+    assert.equal(failVerify.json.code, "INVALID_OTP");
+
+    // Correct OTP -> isRegister: false + registration token
+    const okVerify = await api("/auth/student/otp/verify", {
+      method: "POST",
+      body: { phone: studentPhone, otp: "1234" },
+    });
+    assert.equal(okVerify.status, 200);
+    assert.equal((okVerify.json as { isRegister?: boolean }).isRegister, false);
+    const registrationToken = String(okVerify.json.data?.token);
+    assert.ok(registrationToken);
+
+    // Reused OTP must fail
+    const reusedVerify = await api("/auth/student/otp/verify", {
+      method: "POST",
+      body: { phone: studentPhone, otp: "1234" },
+    });
+    assert.equal(reusedVerify.status, 400);
+    assert.equal(reusedVerify.json.code, "OTP_NOT_FOUND");
+
+    // Registration token must NOT access protected dashboard endpoints
+    const blockedMe = await api("/auth/me", { token: registrationToken });
+    assert.equal(blockedMe.status, 401);
+
+    // Complete registration via /auth/student/register
+    const reg = await api("/auth/student/register", {
+      method: "POST",
+      token: registrationToken,
       body: {
         fullName: "Test Student",
         email: studentEmail,
-        password,
+        state: "Kerala",
+        district: "Ernakulam",
+        preferredCourse: "B.Sc. Nursing",
+        termsAccepted: true,
       },
     });
     assert.equal(reg.status, 201);
     assert.equal(reg.json.success, true);
-    const user = reg.json.data?.user as { id: string; role: string };
-    createdUserIds.push(user.id);
-    assert.equal(user.role, UserRole.STUDENT);
+    assert.equal(reg.json.data?.phone, studentPhone);
+    assert.ok(reg.json.data?.token);
+    assert.deepEqual(Object.keys(reg.json.data ?? {}), ["phone", "token"]);
 
     studentTokens = {
-      accessToken: String(reg.json.data?.accessToken),
-      refreshToken: String(reg.json.data?.refreshToken),
+      accessToken: String(reg.json.data?.token),
+      refreshToken: "",
     };
 
     const me = await api("/auth/me", { token: studentTokens.accessToken });
     assert.equal(me.status, 200);
-    assert.equal((me.json.data as { email: string }).email, studentEmail);
+    const meUser = me.json.data as { id: string; email: string; role: string };
+    createdUserIds.push(meUser.id);
+    assert.equal(meUser.role, UserRole.STUDENT);
+    assert.equal(meUser.email, studentEmail);
   });
 
-  it("logs in a student via OTP request and verify", async () => {
+  it("logs in an existing registered student via /auth/student/otp/request and verify (isRegister: true)", async () => {
     const otpReq = await api("/auth/student/otp/request", {
       method: "POST",
-      body: { email: studentEmail },
+      body: { phone: studentPhone },
     });
     assert.equal(otpReq.status, 200);
-    const devOtp = String(otpReq.json.data?.devOtp);
-    assert.match(devOtp, /^\d{6}$/);
-
-    const badOtp = devOtp === "000000" ? "111111" : "000000";
-    const failVerify = await api("/auth/student/otp/verify", {
-      method: "POST",
-      body: { email: studentEmail, otp: badOtp },
-    });
-    assert.equal(failVerify.status, 401);
-    assert.equal(failVerify.json.code, "INVALID_OTP");
+    const devOtp = String(otpReq.json.data?.developmentOtp);
+    assert.equal(devOtp, "1234");
 
     const okVerify = await api("/auth/student/otp/verify", {
       method: "POST",
-      body: { email: studentEmail, otp: devOtp },
+      body: { phone: studentPhone, otp: devOtp },
     });
     assert.equal(okVerify.status, 200);
-    assert.ok(okVerify.json.data?.accessToken);
-    assert.ok(okVerify.json.data?.refreshToken);
+    assert.equal((okVerify.json as { isRegister?: boolean }).isRegister, true);
+    assert.equal(okVerify.json.message, "OTP verified successfully");
+    assert.deepEqual(Object.keys(okVerify.json.data ?? {}), ["phone", "token"]);
+    assert.equal(okVerify.json.data?.phone, studentPhone);
+    assert.ok(okVerify.json.data?.token);
   });
 
   it("rotates refresh token and detects reuse", async () => {
+    const saLogin = await api("/auth/super-admin/login", {
+      method: "POST",
+      body: { email: superAdminEmail, password },
+    });
+    assert.equal(saLogin.status, 200);
+    const initialRefresh = String(saLogin.json.data?.refreshToken);
+
     const refreshed = await api("/auth/refresh", {
       method: "POST",
-      body: { refreshToken: studentTokens.refreshToken },
+      body: { refreshToken: initialRefresh },
     });
     assert.equal(refreshed.status, 200);
     const nextRefresh = String(refreshed.json.data?.refreshToken);
-    assert.notEqual(nextRefresh, studentTokens.refreshToken);
+    assert.notEqual(nextRefresh, initialRefresh);
 
     // Presenting old refresh token again must trigger reuse detection (401)
     const reuse = await api("/auth/refresh", {
       method: "POST",
-      body: { refreshToken: studentTokens.refreshToken },
+      body: { refreshToken: initialRefresh },
     });
     assert.equal(reuse.status, 401);
     assert.equal(reuse.json.code, "TOKEN_REUSE_DETECTED");
