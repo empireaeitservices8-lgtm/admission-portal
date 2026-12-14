@@ -133,40 +133,9 @@ export default function CollegeBlockedSeatsPage() {
             render: (r) => r.course.name,
           },
           {
-<<<<<<< Updated upstream
-            key: "quota",
-            header: "Quota & Seats Left",
-            render: (r) => (
-              <div>
-                <StatusBadge status={r.quota.quotaType} variant="info" />
-                <p className="mt-1 text-xs text-slate-500">
-                  {r.quota.availableSeats} / {r.quota.totalSeats} left ({r.quota.academicYear})
-                </p>
-              </div>
-            ),
-          },
-          {
-            key: "consultancy",
-            header: "Blocked Via",
-            render: (r) =>
-              r.consultancy
-                ? `${r.consultancy.name} (${r.consultancy.code})`
-                : "Direct Student",
-          },
-          {
-            key: "blockedAt",
-            header: "Blocked On",
-            render: (r) => formatDateTime(r.createdAt),
-          },
-          {
-            key: "expiresAt",
-            header: "Hold Expires",
-            render: (r) => formatDateTime(r.expiresAt),
-=======
             key: "blockedBy",
             header: "Blocked By",
             render: (r) => r.consultancy?.name ?? "Direct Student",
->>>>>>> Stashed changes
           },
           {
             key: "status",
