@@ -1,4 +1,4 @@
-import { UserRole } from "@prisma/client";
+import { Prisma, UserRole } from "@prisma/client";
 import { prisma } from "../config/database";
 import { env } from "../config/env";
 import { blacklistAccessToken } from "../config/redis";
@@ -19,6 +19,32 @@ import {
 
 function normalizePhone(phone: string): string {
   return phone.replace(/[\s()-]/g, "").trim();
+}
+
+function buildPhoneLookupCandidates(rawPhone: string): string[] {
+  const trimmed = rawPhone.trim();
+  const normalized = normalizePhone(rawPhone);
+  const candidates = new Set<string>();
+  if (normalized) candidates.add(normalized);
+  if (trimmed) candidates.add(trimmed);
+
+  // Match 10-digit vs +91/91-prefixed existing records cleanly without false positives
+  if (/^\d{10}$/.test(normalized)) {
+    candidates.add(`+91${normalized}`);
+    candidates.add(`91${normalized}`);
+  } else {
+    const inMatch = normalized.match(/^\+?91(\d{10})$/);
+    if (inMatch) {
+      // candidates.add(inMatch[1]);
+      if (inMatch?.[1] !== undefined) {
+  candidates.add(inMatch[1]);
+}
+      candidates.add(`+91${inMatch[1]}`);
+      candidates.add(`91${inMatch[1]}`);
+    }
+  }
+
+  return Array.from(candidates);
 }
 
 function buildStudentOtpKey(input: { email?: string; phone?: string }): string {
@@ -76,82 +102,173 @@ function sanitizeUser(user: {
 
 export async function registerStudent(input: {
   fullName: string;
-  phone: string;
+  phone?: string;
   email?: string;
+  password?: string;
   state?: string;
   district?: string;
   preferredCourse?: string;
   termsAccepted?: boolean;
+  dateOfBirth?: string;
+  gender?: string;
+  category?: string;
+  guardianName?: string;
+  guardianPhone?: string;
+  address?: string;
 }) {
   const email = input.email?.trim().toLowerCase() || undefined;
-  const phone = normalizePhone(input.phone);
+  const phone = input.phone ? normalizePhone(input.phone) : undefined;
+  const phoneCandidates = input.phone ? buildPhoneLookupCandidates(input.phone) : [];
 
   if (!phone) {
     throw new AppError("Phone number is required", 400, "MISSING_CREDENTIALS");
   }
 
+  if (phoneCandidates.length > 0) {
+    const existingPhone = await prisma.user.findFirst({
+      where: {
+        OR: phoneCandidates.map((candidate) => ({ phone: candidate })),
+      },
+      select: { id: true },
+    });
+    if (existingPhone) {
+      throw new AppError(
+        "This mobile number is already registered. Please log in.",
+        409,
+        "PHONE_ALREADY_REGISTERED"
+      );
+    }
+  }
+
   if (email) {
     const existingEmail = await prisma.user.findUnique({
       where: { email },
+      select: { id: true },
     });
     if (existingEmail) {
-      throw new AppError("Email is already registered", 409, "EMAIL_EXISTS");
+      throw new AppError(
+        "This email address is already registered.",
+        409,
+        "EMAIL_ALREADY_REGISTERED"
+      );
     }
   }
 
-  if (phone) {
-    const rawPhone = input.phone?.trim();
-    const existingPhone = await prisma.user.findFirst({
-      where: {
-        OR: [
-          { phone },
-          ...(rawPhone && rawPhone !== phone ? [{ phone: rawPhone }] : []),
-        ],
-      },
+  const passwordHash = input.password ? await hashPassword(input.password) : null;
+
+  let user;
+  try {
+    user = await prisma.$transaction(async (tx) => {
+      const createdUser = await tx.user.create({
+        data: {
+          email: email ?? null,
+          phone: phone ?? null,
+          passwordHash,
+          fullName: input.fullName,
+          role: UserRole.STUDENT,
+          isActive: true,
+        },
+      });
+
+      await tx.student.create({
+        data: {
+          userId: createdUser.id,
+          state: input.state ?? null,
+          district: input.district ?? null,
+          preferredCourse: input.preferredCourse ?? null,
+          termsAcceptedAt: input.termsAccepted ? new Date() : null,
+          dateOfBirth: input.dateOfBirth ? new Date(input.dateOfBirth) : null,
+          gender: input.gender ?? null,
+          category: input.category ?? null,
+          guardianName: input.guardianName ?? null,
+          guardianPhone: input.guardianPhone ?? null,
+          address: input.address ?? null,
+        },
+      });
+
+      await tx.auditLog.create({
+        data: {
+          actorUserId: createdUser.id,
+          action: "STUDENT_REGISTERED",
+          entityType: "User",
+          entityId: createdUser.id,
+        },
+      });
+
+      return tx.user.findUniqueOrThrow({
+        where: { id: createdUser.id },
+        include: {
+          studentProfile: { select: { id: true } },
+        },
+      });
     });
-    if (existingPhone) {
-      throw new AppError("Phone number is already registered", 409, "PHONE_EXISTS");
+  } catch (err) {
+    const isP2002 =
+      (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") ||
+      (typeof err === "object" &&
+        err !== null &&
+        "code" in err &&
+        (err as { code?: unknown }).code === "P2002");
+
+    if (isP2002) {
+      const metaBlob = `${JSON.stringify((err as { meta?: unknown }).meta ?? "")} ${
+        err instanceof Error ? err.message : ""
+      }`.toLowerCase();
+
+      if (metaBlob.includes("phone") && !metaBlob.includes("email")) {
+        throw new AppError(
+          "This mobile number is already registered. Please log in.",
+          409,
+          "PHONE_ALREADY_REGISTERED"
+        );
+      }
+      if (metaBlob.includes("email") && !metaBlob.includes("phone")) {
+        throw new AppError(
+          "This email address is already registered.",
+          409,
+          "EMAIL_ALREADY_REGISTERED"
+        );
+      }
+
+      if (phoneCandidates.length > 0 && typeof prisma.user?.findFirst === "function") {
+        const dupPhone = await prisma.user.findFirst({
+          where: { OR: phoneCandidates.map((candidate) => ({ phone: candidate })) },
+          select: { id: true },
+        });
+        if (dupPhone) {
+          throw new AppError(
+            "This mobile number is already registered. Please log in.",
+            409,
+            "PHONE_ALREADY_REGISTERED"
+          );
+        }
+      }
+
+      if (email && typeof prisma.user?.findUnique === "function") {
+        const dupEmail = await prisma.user.findUnique({
+          where: { email },
+          select: { id: true },
+        });
+        if (dupEmail) {
+          throw new AppError(
+            "This email address is already registered.",
+            409,
+            "EMAIL_ALREADY_REGISTERED"
+          );
+        }
+      }
+
+      throw new AppError(
+        phone
+          ? "This mobile number is already registered. Please log in."
+          : "This email address is already registered.",
+        409,
+        phone ? "PHONE_ALREADY_REGISTERED" : "EMAIL_ALREADY_REGISTERED"
+      );
     }
+
+    throw err;
   }
-
-  const user = await prisma.$transaction(async (tx) => {
-    const createdUser = await tx.user.create({
-      data: {
-        email: email ?? null,
-        phone,
-        passwordHash: null,
-        fullName: input.fullName,
-        role: UserRole.STUDENT,
-        isActive: true,
-      },
-    });
-
-    await tx.student.create({
-      data: {
-        userId: createdUser.id,
-        state: input.state ?? null,
-        district: input.district ?? null,
-        preferredCourse: input.preferredCourse ?? null,
-        termsAcceptedAt: input.termsAccepted ? new Date() : null,
-      },
-    });
-
-    await tx.auditLog.create({
-      data: {
-        actorUserId: createdUser.id,
-        action: "STUDENT_REGISTERED",
-        entityType: "User",
-        entityId: createdUser.id,
-      },
-    });
-
-    return tx.user.findUniqueOrThrow({
-      where: { id: createdUser.id },
-      include: {
-        studentProfile: { select: { id: true } },
-      },
-    });
-  });
 
   const tokens = await issueTokenPair(user);
 

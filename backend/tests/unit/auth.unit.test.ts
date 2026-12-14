@@ -1,9 +1,11 @@
 import { afterEach, describe, it, mock } from "node:test";
 import assert from "node:assert/strict";
-import { UserRole } from "@prisma/client";
+import { Prisma, UserRole } from "@prisma/client";
 import type { NextFunction, Request, Response } from "express";
+import { createApp } from "../../src/app";
 import { prisma } from "../../src/config/database";
 import {
+  login,
   registerStudent,
   requestStudentOtpLogin,
   verifyStudentOtpLogin,
@@ -404,6 +406,267 @@ describe("Student Mobile OTP (1234) & Profile Registration (Mocked DB)", () => {
     assert.equal(result.user.id, "stu_user_2");
     assert.ok(result.accessToken);
     assert.ok(result.refreshToken);
+  });
+
+  it("rejects duplicate mobile number with 409 PHONE_ALREADY_REGISTERED and checks +91 variants", async () => {
+    let capturedPhoneWhere: unknown = null;
+    let txCalled = false;
+
+    mockPrismaDelegates({
+      user: {
+        findFirst: async (args: { where: unknown }) => {
+          capturedPhoneWhere = args.where;
+          return { id: "existing_phone_user" };
+        },
+        findUnique: async () => null,
+      },
+      $transaction: async () => {
+        txCalled = true;
+        throw new Error("Should not enter transaction on duplicate phone");
+      },
+    });
+
+    await assert.rejects(
+      () =>
+        registerStudent({
+          fullName: "Duplicate Phone Student",
+          phone: "9876543210",
+          termsAccepted: true,
+        }),
+      (err: unknown) =>
+        err instanceof AppError &&
+        err.statusCode === 409 &&
+        err.code === "PHONE_ALREADY_REGISTERED" &&
+        err.message === "This mobile number is already registered. Please log in."
+    );
+
+    assert.equal(txCalled, false);
+    const orList = (capturedPhoneWhere as { OR: Array<{ phone: string }> }).OR.map(
+      (entry) => entry.phone
+    );
+    assert.ok(orList.includes("9876543210"));
+    assert.ok(orList.includes("+919876543210"));
+  });
+
+  it("rejects duplicate optional email with 409 EMAIL_ALREADY_REGISTERED while allowing multiple email-less students", async () => {
+    const phones = new Set<string>();
+    const emails = new Set<string>(["taken@example.com"]);
+    let seq = 1;
+
+    mockPrismaDelegates({
+      user: {
+        // findFirst: async (args: { where: { OR: Array<{ phone: string }> } }) => {
+        //   const hit = args.OR.some((c) => phones.has(c.phone));
+        //   return hit ? { id: "existing_u" } : null;
+        // },
+        findFirst: async (args: { where: { OR: Array<{ phone: string }> } }) => {
+  const hit = args.where.OR.some((c) => phones.has(c.phone));
+  return hit ? { id: "existing_u" } : null;
+},
+        findUnique: async (args: { where: { email?: string } }) => {
+          return args.where.email && emails.has(args.where.email) ? { id: "existing_e" } : null;
+        },
+      },
+      $transaction: async (fn: (tx: unknown) => Promise<unknown>) => {
+        const idx = seq++;
+        let stagedPhone: string | null = null;
+        const createdUser = {
+          id: `stu_noemail_${idx}`,
+          email: null as string | null,
+          phone: "",
+          passwordHash: null,
+          fullName: `Student ${idx}`,
+          role: UserRole.STUDENT,
+          isActive: true,
+          emailVerified: false,
+          lastLoginAt: null,
+          createdAt: new Date(),
+          updatedAt: new Date(),
+          studentProfile: { id: `prof_${idx}` },
+        };
+        const tx = {
+          user: {
+            create: async (args: { data: { phone: string | null; fullName: string } }) => {
+              stagedPhone = args.data.phone;
+              createdUser.phone = args.data.phone ?? "";
+              createdUser.fullName = args.data.fullName;
+              return createdUser;
+            },
+            findUniqueOrThrow: async () => createdUser,
+          },
+          student: { create: async () => ({ id: `prof_${idx}` }) },
+          auditLog: { create: async () => ({ id: `aud_${idx}` }) },
+        };
+        const res = await fn(tx);
+        if (stagedPhone) phones.add(stagedPhone);
+        return res;
+      },
+      refreshToken: { create: async () => ({ id: "rt_multi" }) },
+    });
+
+    // Two distinct students without emails both register cleanly
+    const s1 = await registerStudent({ fullName: "Student One", phone: "9000000001", termsAccepted: true });
+    const s2 = await registerStudent({ fullName: "Student Two", phone: "9000000002", termsAccepted: true });
+    assert.equal(s1.user.email, null);
+    assert.equal(s2.user.email, null);
+
+    // Different mobile number with already-registered email rejected with 409 EMAIL_ALREADY_REGISTERED
+    await assert.rejects(
+      () =>
+        registerStudent({
+          fullName: "Duplicate Email Student",
+          phone: "9000000003",
+          email: "TAKEN@example.com",
+          termsAccepted: true,
+        }),
+      (err: unknown) =>
+        err instanceof AppError &&
+        err.statusCode === 409 &&
+        err.code === "EMAIL_ALREADY_REGISTERED" &&
+        err.message === "This email address is already registered."
+    );
+  });
+
+  it("maps concurrent Prisma P2002 unique constraint races to 409 without leaking orphan Student records", async () => {
+    // 1. Concurrent phone race (adapter omits target -> fallback DB check finds phone winner)
+    mockPrismaDelegates({
+      user: {
+        findFirst: async () => null,
+        findUnique: async () => null,
+      },
+      $transaction: async () => {
+        // Simulate concurrent winner already committed before P2002 fires
+        mockPrismaDelegates({
+          user: {
+            findFirst: async () => ({ id: "winner_user" }),
+            findUnique: async () => null,
+          },
+        });
+        throw new Prisma.PrismaClientKnownRequestError("Unique constraint failed", {
+          code: "P2002",
+          clientVersion: "7.10.1",
+        });
+      },
+    });
+
+    await assert.rejects(
+      () =>
+        registerStudent({
+          fullName: "Concurrent Phone",
+          phone: "9111111111",
+          email: "race-unique@example.com",
+          termsAccepted: true,
+        }),
+      (err: unknown) =>
+        err instanceof AppError &&
+        err.statusCode === 409 &&
+        err.code === "PHONE_ALREADY_REGISTERED"
+    );
+
+    // 2. Concurrent email race via P2002 meta.target
+    mockPrismaDelegates({
+      user: {
+        findFirst: async () => null,
+        findUnique: async () => null,
+      },
+      $transaction: async () => {
+        throw new Prisma.PrismaClientKnownRequestError("Unique constraint failed", {
+          code: "P2002",
+          clientVersion: "7.10.1",
+          meta: { target: ["users_email_key"] },
+        });
+      },
+    });
+
+    await assert.rejects(
+      () =>
+        registerStudent({
+          fullName: "Concurrent Email",
+          phone: "9222222222",
+          email: "concurrent@example.com",
+          termsAccepted: true,
+        }),
+      (err: unknown) =>
+        err instanceof AppError &&
+        err.statusCode === 409 &&
+        err.code === "EMAIL_ALREADY_REGISTERED"
+    );
+  });
+
+  it("returns exact HTTP 409 response on POST /api/v1/auth/register/student duplicate and preserves admin login", async () => {
+    const adminHash = await hashPassword("AdminPass@123");
+    const now = new Date();
+    mockPrismaDelegates({
+      user: {
+        findFirst: async () => ({ id: "dup_http_user" }),
+        findUnique: async () => ({
+          id: "admin_1",
+          email: "admin@seatblock.edu",
+          phone: null,
+          passwordHash: adminHash,
+          fullName: "College Admin",
+          role: UserRole.COLLEGE_ADMIN,
+          isActive: true,
+          emailVerified: true,
+          lastLoginAt: null,
+          createdAt: now,
+          updatedAt: now,
+          managedColleges: [],
+          consultancyStaff: [],
+          studentProfile: null,
+        }),
+        update: async () => ({
+          id: "admin_1",
+          email: "admin@seatblock.edu",
+          phone: null,
+          passwordHash: adminHash,
+          fullName: "College Admin",
+          role: UserRole.COLLEGE_ADMIN,
+          isActive: true,
+          emailVerified: true,
+          lastLoginAt: now,
+          createdAt: now,
+          updatedAt: now,
+          managedColleges: [],
+          consultancyStaff: [],
+          studentProfile: null,
+        }),
+      },
+      auditLog: { create: async () => ({ id: "aud_adm" }) },
+      refreshToken: { create: async () => ({ id: "rt_adm" }) },
+    });
+
+    const app = createApp();
+    const server = await new Promise<import("node:http").Server>((resolve) => {
+      const s = app.listen(0, "127.0.0.1", () => resolve(s));
+    });
+    try {
+      const addr = server.address() as { port: number };
+      const res = await fetch(`http://127.0.0.1:${addr.port}/api/v1/auth/register/student`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          fullName: "HTTP Dup Student",
+          phone: "9876543210",
+          termsAccepted: true,
+        }),
+      });
+      assert.equal(res.status, 409);
+      const json = (await res.json()) as { success: boolean; code: string; message: string };
+      assert.equal(json.success, false);
+      assert.equal(json.code, "PHONE_ALREADY_REGISTERED");
+      assert.equal(json.message, "This mobile number is already registered. Please log in.");
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+
+    // Admin password-based login remains unaffected
+    const adminLogin = await login(
+      { email: "admin@seatblock.edu", password: "AdminPass@123" },
+      [UserRole.COLLEGE_ADMIN]
+    );
+    assert.equal(adminLogin.user.role, UserRole.COLLEGE_ADMIN);
+    assert.ok(adminLogin.accessToken);
   });
 });
 

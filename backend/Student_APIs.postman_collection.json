@@ -1,0 +1,536 @@
+{
+  "info": {
+    "name": "SeatBlock Student-Side Backend APIs",
+    "description": "Handover Postman collection for SeatBlock Student Backend (/api/v1/student/*). Live payment gateway endpoints are deferred. Import into Postman, set baseUrl, authenticate via Existing Authentication Reference to capture accessToken, and run endpoints against an isolated dev database.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{accessToken}}",
+        "type": "string"
+      }
+    ]
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:5000/api/v1" },
+    { "key": "accessToken", "value": "" },
+    { "key": "collegeId", "value": "" },
+    { "key": "courseId", "value": "" },
+    { "key": "seatQuotaId", "value": "" },
+    { "key": "academicYear", "value": "" },
+    { "key": "bookingId", "value": "" },
+    { "key": "notificationId", "value": "" },
+    { "key": "idempotencyKey", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "Existing Authentication Reference",
+      "item": [
+        {
+          "name": "Request Student OTP (Reference)",
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"phone\": \"\"\n}"
+            },
+            "url": "{{baseUrl}}/auth/otp/request"
+          }
+        },
+        {
+          "name": "Verify Student OTP (Captures accessToken)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "  var j = pm.response.json();",
+                  "  if (j.data && j.data.accessToken) { pm.collectionVariables.set('accessToken', j.data.accessToken); }",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"phone\": \"\",\n  \"otp\": \"\"\n}"
+            },
+            "url": "{{baseUrl}}/auth/otp/verify"
+          }
+        },
+        {
+          "name": "Register New Student (Captures accessToken)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "if (pm.response.code === 201) {",
+                  "  var j = pm.response.json();",
+                  "  if (j.data && j.data.accessToken) { pm.collectionVariables.set('accessToken', j.data.accessToken); }",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fullName\": \"Student Name\",\n  \"phone\": \"\",\n  \"state\": \"Kerala\",\n  \"district\": \"Ernakulam\",\n  \"preferredCourse\": \"B.Sc. Nursing\",\n  \"termsAccepted\": true\n}"
+            },
+            "url": "{{baseUrl}}/auth/register/student"
+          }
+        },
+        {
+          "name": "Get Authenticated Profile (Reference)",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/auth/me"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Student Dashboard",
+      "item": [
+        {
+          "name": "Get Student Home Dashboard",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', function () { pm.response.to.have.status(200); });",
+                  "pm.test('Has cards object', function () { pm.expect(pm.response.json().data).to.have.property('cards'); });"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/student/dashboard?state=Kerala&district=Ernakulam"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Location and Preferences",
+      "item": [
+        {
+          "name": "Get Available States",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/student/states"
+          }
+        },
+        {
+          "name": "Get Districts by State",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/student/districts?state=Kerala"
+          }
+        },
+        {
+          "name": "Get Available Courses",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/student/courses?search=&page=1&limit=20"
+          }
+        },
+        {
+          "name": "Get Student Preferences",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/student/preferences"
+          }
+        },
+        {
+          "name": "Update Student Preferences",
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"state\": \"Kerala\",\n  \"district\": \"Ernakulam\",\n  \"preferredCourse\": \"B.Sc. Nursing\",\n  \"category\": \"General Merit\"\n}"
+            },
+            "url": "{{baseUrl}}/student/preferences"
+          }
+        }
+      ]
+    },
+    {
+      "name": "College Discovery",
+      "item": [
+        {
+          "name": "List Colleges (Unified Search, Filters & Fallback Sort)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "  var j = pm.response.json();",
+                  "  if (j.data && j.data.length > 0 && j.data[0].collegeId) { pm.collectionVariables.set('collegeId', j.data[0].collegeId); }",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/student/colleges?state=Kerala&district=Ernakulam&admissionOpen=true&page=1&limit=10"
+          }
+        },
+        {
+          "name": "List Colleges Offering NRI Seats",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/student/colleges?quotaType=NRI&hasAvailableSeats=true&admissionOpen=true"
+          }
+        },
+        {
+          "name": "Get College Details",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "  var d = pm.response.json().data;",
+                  "  if (d && d.selectedCourse && d.selectedCourse.id) { pm.collectionVariables.set('courseId', d.selectedCourse.id); }",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/student/colleges/{{collegeId}}?courseId={{courseId}}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Course Details",
+      "item": [
+        {
+          "name": "Get College Course Offerings",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "  var d = pm.response.json().data;",
+                  "  if (d && d.courses && d.courses.length > 0) {",
+                  "    pm.collectionVariables.set('courseId', d.courses[0].courseId);",
+                  "    if (d.courses[0].academicYear) { pm.collectionVariables.set('academicYear', d.courses[0].academicYear); }",
+                  "  }",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/student/colleges/{{collegeId}}/courses"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Available Seats",
+      "item": [
+        {
+          "name": "Get Available Seat Categories",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "  var cats = pm.response.json().data.categories || [];",
+                  "  var openCat = cats.find(function (c) { return c.canBook; });",
+                  "  if (openCat) { pm.collectionVariables.set('seatQuotaId', openCat.seatQuotaId); }",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/student/colleges/{{collegeId}}/courses/{{courseId}}/seats?academicYear={{academicYear}}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Seat Blocking",
+      "item": [
+        {
+          "name": "Block Seat (15-min Temporary Reservation)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "if (pm.response.code === 201 || pm.response.code === 200) {",
+                  "  var d = pm.response.json().data;",
+                  "  if (d && d.bookingId) { pm.collectionVariables.set('bookingId', d.bookingId); }",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"seatQuotaId\": \"{{seatQuotaId}}\",\n  \"collegeId\": \"{{collegeId}}\",\n  \"courseId\": \"{{courseId}}\",\n  \"academicYear\": \"{{academicYear}}\",\n  \"idempotencyKey\": \"{{idempotencyKey}}\"\n}"
+            },
+            "url": "{{baseUrl}}/student/bookings/block"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Active Reservations",
+      "item": [
+        {
+          "name": "Get Active Reservations",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/student/bookings/active-reservations"
+          }
+        }
+      ]
+    },
+    {
+      "name": "My Bookings",
+      "item": [
+        {
+          "name": "List My Bookings (Active Tab)",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/student/bookings?tab=active&page=1&limit=10"
+          }
+        },
+        {
+          "name": "List My Bookings (Past Tab)",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/student/bookings?tab=past&page=1&limit=10"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Booking Details",
+      "item": [
+        {
+          "name": "Get Booking Details & Timeline",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/student/bookings/{{bookingId}}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Release Seat",
+      "item": [
+        {
+          "name": "Release Unpaid Blocked Seat",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/student/bookings/{{bookingId}}/release"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Payment Summary",
+      "item": [
+        {
+          "name": "Get Payment Summary",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/student/bookings/{{bookingId}}/payment-summary"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Payment Integration – Deferred",
+      "item": [
+        {
+          "name": "Create Payment Order (DEFERRED – 503 Expected)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"paymentMethod\": \"UPI\"\n}"
+            },
+            "url": "{{baseUrl}}/student/bookings/{{bookingId}}/payment/order"
+          }
+        },
+        {
+          "name": "Verify Payment (DEFERRED – 503 Expected)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"razorpayOrderId\": \"order_deferred\",\n  \"razorpayPaymentId\": \"pay_deferred\",\n  \"razorpaySignature\": \"sig_deferred\",\n  \"paymentMethod\": \"UPI\"\n}"
+            },
+            "url": "{{baseUrl}}/student/bookings/{{bookingId}}/payment/verify"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Booking Confirmation",
+      "item": [
+        {
+          "name": "Get Booking Confirmation (Confirmed Paid Bookings Only)",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/student/bookings/{{bookingId}}/confirmation"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Saved Colleges",
+      "item": [
+        {
+          "name": "List Saved Colleges",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/student/saved-colleges"
+          }
+        },
+        {
+          "name": "Save College",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"collegeId\": \"{{collegeId}}\"\n}"
+            },
+            "url": "{{baseUrl}}/student/saved-colleges"
+          }
+        },
+        {
+          "name": "Remove Saved College",
+          "request": {
+            "method": "DELETE",
+            "url": "{{baseUrl}}/student/saved-colleges/{{collegeId}}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Notifications",
+      "item": [
+        {
+          "name": "List Notifications",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "  var items = pm.response.json().data.items || [];",
+                  "  if (items.length > 0 && items[0].id) { pm.collectionVariables.set('notificationId', items[0].id); }",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/student/notifications?page=1&limit=20"
+          }
+        },
+        {
+          "name": "Get Unread Notification Count",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/student/notifications/unread-count"
+          }
+        },
+        {
+          "name": "Mark Notification as Read",
+          "request": {
+            "method": "PATCH",
+            "url": "{{baseUrl}}/student/notifications/{{notificationId}}/read"
+          }
+        },
+        {
+          "name": "Mark All Notifications as Read",
+          "request": {
+            "method": "PATCH",
+            "url": "{{baseUrl}}/student/notifications/read-all"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Profile Statistics",
+      "item": [
+        {
+          "name": "Get Student Profile Statistics",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/student/profile/statistics"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Receipts",
+      "item": [
+        {
+          "name": "Get Booking Receipt JSON (Confirmed Paid Bookings Only)",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/student/bookings/{{bookingId}}/receipt?format=json"
+          }
+        },
+        {
+          "name": "Download Booking Receipt PDF (Confirmed Paid Bookings Only)",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/student/bookings/{{bookingId}}/receipt?format=pdf"
+          }
+        }
+      ]
+    }
+  ]
+}
