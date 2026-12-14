@@ -42,19 +42,16 @@ export default function SuperAdminOverviewPage() {
         description="Monitor colleges, consultancies, seat inventory, and platform-wide admissions."
         breadcrumbs={[{ label: "Super Admin" }, { label: "Overview" }]}
         actions={
-          /*
           <Link
             href="/super-admin/consultancies"
             className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700"
           >
             Review Pending Consultancies ({pendingConsultancies})
           </Link>
-          */
-          undefined
         }
       />
 
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard
           label="Active Colleges"
           value={activeColleges}
@@ -69,7 +66,6 @@ export default function SuperAdminOverviewPage() {
           icon={Users}
           accent="emerald"
         />
-        {/*
         <StatCard
           label="Pending Consultancies"
           value={pendingConsultancies}
@@ -77,7 +73,6 @@ export default function SuperAdminOverviewPage() {
           icon={Briefcase}
           accent="amber"
         />
-        */}
         <StatCard
           label="Collected Booking Fees"
           value={`INR ${totalPayments.toLocaleString("en-IN")}`}

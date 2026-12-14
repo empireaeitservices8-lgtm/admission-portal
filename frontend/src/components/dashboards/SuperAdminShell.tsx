@@ -24,7 +24,7 @@ const SUPER_ADMIN_NAV: SidebarNavItem[] = [
   { label: "Applications", href: "/super-admin/applications", icon: FileText },
   { label: "Seat Bookings", href: "/super-admin/admissions", icon: CheckCircle2 },
   { label: "Payments", href: "/super-admin/payments", icon: CreditCard },
-  // { label: "Consultancies", href: "/super-admin/consultancies", icon: Briefcase },
+  { label: "Consultancies", href: "/super-admin/consultancies", icon: Briefcase },
   { label: "Reports", href: "/super-admin/reports", icon: BarChart3 },
   { label: "Audit Logs", href: "/super-admin/audit-logs", icon: Activity },
   { label: "Settings", href: "/super-admin/settings", icon: Settings },
