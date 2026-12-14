@@ -46,12 +46,12 @@ export async function listDepartments(
       : {}),
     ...(query.search
       ? {
-          OR: [
-            { name: { contains: query.search } },
-            { code: { contains: query.search } },
-            { college: { name: { contains: query.search } } },
-          ],
-        }
+        OR: [
+          { name: { contains: query.search } },
+          { code: { contains: query.search } },
+          { college: { name: { contains: query.search } } },
+        ],
+      }
       : {}),
   };
 
@@ -127,23 +127,23 @@ export async function listCourses(
       : {}),
     ...(!isManager
       ? {
-          isActive: true,
-          seatQuotas: {
-            some: {
-              availableSeats: { gt: 0 },
-            },
+        isActive: true,
+        seatQuotas: {
+          some: {
+            availableSeats: { gt: 0 },
           },
-        }
+        },
+      }
       : {}),
     ...(query.search
       ? {
-          OR: [
-            { name: { contains: query.search } },
-            { code: { contains: query.search } },
-            { degreeType: { contains: query.search } },
-            { college: { name: { contains: query.search } } },
-          ],
-        }
+        OR: [
+          { name: { contains: query.search } },
+          { code: { contains: query.search } },
+          { degreeType: { contains: query.search } },
+          { college: { name: { contains: query.search } } },
+        ],
+      }
       : {}),
   };
 
@@ -162,6 +162,7 @@ export async function listCourses(
             availableSeats: true,
             heldSeats: true,
             bookedSeats: true,
+            bookingFee: true,
           },
         },
         _count: { select: { seatQuotas: true, applications: true } },
@@ -185,9 +186,9 @@ function generateCourseCode(name: string): string {
     words.length === 1
       ? words[0]!.slice(0, 10).toUpperCase()
       : words
-          .slice(0, 5)
-          .map((w) => w.slice(0, 3).toUpperCase())
-          .join("-");
+        .slice(0, 5)
+        .map((w) => w.slice(0, 3).toUpperCase())
+        .join("-");
   const suffix = String(Date.now() % 1000).padStart(3, "0");
   return `${base || "CRS"}-${suffix}`.slice(0, 50);
 }
@@ -253,12 +254,12 @@ export async function listSeatQuotas(
       : {}),
     ...(query.search
       ? {
-          OR: [
-            { academicYear: { contains: query.search } },
-            { course: { name: { contains: query.search } } },
-            { course: { college: { name: { contains: query.search } } } },
-          ],
-        }
+        OR: [
+          { academicYear: { contains: query.search } },
+          { course: { name: { contains: query.search } } },
+          { course: { college: { name: { contains: query.search } } } },
+        ],
+      }
       : {}),
   };
 
@@ -292,6 +293,7 @@ export async function createSeatQuota(
     academicYear: string;
     quotaType: QuotaType;
     totalSeats: number;
+    bookingFee?: number | null;
   }
 ) {
   const course = await prisma.course.findUnique({ where: { id: input.courseId } });
@@ -315,6 +317,7 @@ export async function createSeatQuota(
       availableSeats: input.totalSeats,
       heldSeats: 0,
       bookedSeats: 0,
+      ...(input.bookingFee !== undefined ? { bookingFee: input.bookingFee } : {}),
     },
     include: {
       course: {
@@ -409,7 +412,7 @@ export async function updateCourse(
 export async function updateSeatQuota(
   actor: AuthenticatedUser,
   id: string,
-  input: { academicYear?: string; totalSeats?: number }
+  input: { academicYear?: string; totalSeats?: number; bookingFee?: number | null }
 ) {
   return prisma.$transaction(async (tx) => {
     const existing = await tx.seatQuota.findUnique({
@@ -449,6 +452,7 @@ export async function updateSeatQuota(
         ...(input.totalSeats !== undefined
           ? { totalSeats: nextTotal, availableSeats: nextAvailable }
           : {}),
+        ...(input.bookingFee !== undefined ? { bookingFee: input.bookingFee } : {}),
         version: { increment: 1 },
       },
     });
