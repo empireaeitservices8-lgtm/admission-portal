@@ -1,3 +1,4 @@
+
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
@@ -25,6 +26,15 @@ const STATUS_OPTIONS = [
   { label: "Expired", value: "EXPIRED" },
 ];
 
+function formatDateTime(value: string | Date | null | undefined) {
+  if (!value) return "—";
+
+  return new Intl.DateTimeFormat("en-IN", {
+    dateStyle: "medium",
+    timeStyle: "short",
+  }).format(new Date(value));
+}
+
 export default function CollegeBlockedSeatsPage() {
   const { showToast } = useToast();
   const [blockedSeats, setBlockedSeats] = useState<BlockedSeatItem[]>([]);
@@ -34,6 +44,7 @@ export default function CollegeBlockedSeatsPage() {
 
   useEffect(() => {
     let active = true;
+
     async function load() {
       try {
         const res = await collegesApi.listMyBlockedSeats();
@@ -50,7 +61,9 @@ export default function CollegeBlockedSeatsPage() {
         if (active) setLoading(false);
       }
     }
+
     void load();
+
     return () => {
       active = false;
     };
@@ -63,9 +76,11 @@ export default function CollegeBlockedSeatsPage() {
 
   const visible = useMemo(() => {
     const q = search.trim().toLowerCase();
+
     return blockedSeats.filter((item) => {
       if (statusFilter && item.status !== statusFilter) return false;
       if (!q) return true;
+
       return (
         item.student.fullName.toLowerCase().includes(q) ||
         item.course.name.toLowerCase().includes(q)
@@ -125,7 +140,9 @@ export default function CollegeBlockedSeatsPage() {
             key: "student",
             header: "Student Name",
             render: (r) => (
-              <span className="font-medium text-slate-900">{r.student.fullName}</span>
+              <span className="font-medium text-slate-900">
+                {r.student.fullName}
+              </span>
             ),
           },
           {
@@ -134,14 +151,14 @@ export default function CollegeBlockedSeatsPage() {
             render: (r) => r.course.name,
           },
           {
-<<<<<<< Updated upstream
             key: "quota",
             header: "Quota & Seats Left",
             render: (r) => (
               <div>
                 <StatusBadge status={r.quota.quotaType} variant="info" />
                 <p className="mt-1 text-xs text-slate-500">
-                  {r.quota.availableSeats} / {r.quota.totalSeats} left ({r.quota.academicYear})
+                  {r.quota.availableSeats} / {r.quota.totalSeats} left (
+                  {r.quota.academicYear})
                 </p>
               </div>
             ),
@@ -167,11 +184,6 @@ export default function CollegeBlockedSeatsPage() {
             key: "expiresAt",
             header: "Hold Expires",
             render: (r) => formatDateTime(r.expiresAt),
-=======
-            key: "blockedBy",
-            header: "Blocked By",
-            render: (r) => r.consultancy?.name ?? "Direct Student",
->>>>>>> Stashed changes
           },
           {
             key: "status",
