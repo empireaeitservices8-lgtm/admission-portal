@@ -9,6 +9,7 @@ import healthRoutes from "./health.routes";
 import notificationRoutes from "./notification.routes";
 import paymentRoutes from "./payment.routes";
 import reportRoutes from "./report.routes";
+import studentRoutes from "./student.routes";
 import userRoutes from "./user.routes";
 
 const router = Router();
@@ -24,5 +25,6 @@ router.use("/notifications", notificationRoutes);
 router.use("/audit-logs", auditRoutes);
 router.use("/reports", reportRoutes);
 router.use("/bookings", bookingRoutes);
+router.use("/student", studentRoutes);
 
 export default router;
