@@ -11,6 +11,7 @@ let baseUrl = "";
 const suffix = Date.now().toString(36);
 
 const studentEmail = `student.${suffix}@seatblock.test`;
+const studentPhone = `9${String(Date.now()).slice(-9)}`;
 const consultancyAdminEmail = `consultancy.${suffix}@seatblock.test`;
 const staffEmail = `staff.${suffix}@seatblock.test`;
 const collegeAdminEmail = `collegeadmin.${suffix}@seatblock.test`;
@@ -89,8 +90,9 @@ describe("Auth & User Management Integration", () => {
       method: "POST",
       body: {
         fullName: "Test Student",
+        phone: studentPhone,
         email: studentEmail,
-        password,
+        termsAccepted: true,
       },
     });
     assert.equal(reg.status, 201);

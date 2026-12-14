@@ -18,6 +18,7 @@ export const registerStudentSchema = z.object({
   body: z
     .object({
       fullName: z.string().trim().min(2).max(150),
+      phone: studentPhoneRule,
       email: z
         .string()
         .trim()
@@ -25,21 +26,10 @@ export const registerStudentSchema = z.object({
         .toLowerCase()
         .optional()
         .or(z.literal("").transform(() => undefined)),
-      phone: studentPhoneRule.optional(),
-      password: passwordRules.optional(),
       state: z.string().trim().min(2).max(100).optional(),
       district: z.string().trim().min(2).max(100).optional(),
       preferredCourse: z.string().trim().min(2).max(150).optional(),
       termsAccepted: z.boolean().optional(),
-      dateOfBirth: z.string().datetime().optional(),
-      gender: z.string().trim().max(30).optional(),
-      category: z.string().trim().max(50).optional(),
-      guardianName: z.string().trim().max(150).optional(),
-      guardianPhone: z.string().trim().max(20).optional(),
-      address: z.string().trim().max(500).optional(),
-    })
-    .refine((data) => Boolean(data.phone || (data.email && data.password)), {
-      message: "Phone number (or email and password) is required",
     })
     .refine((data) => data.termsAccepted !== false, {
       message: "You must agree to the Terms and Privacy Policy",

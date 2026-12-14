@@ -76,29 +76,18 @@ function sanitizeUser(user: {
 
 export async function registerStudent(input: {
   fullName: string;
+  phone: string;
   email?: string;
-  phone?: string;
-  password?: string;
   state?: string;
   district?: string;
   preferredCourse?: string;
   termsAccepted?: boolean;
-  dateOfBirth?: string;
-  gender?: string;
-  category?: string;
-  guardianName?: string;
-  guardianPhone?: string;
-  address?: string;
 }) {
   const email = input.email?.trim().toLowerCase() || undefined;
-  const phone = input.phone ? normalizePhone(input.phone) : undefined;
+  const phone = normalizePhone(input.phone);
 
-  if (!phone && (!email || !input.password)) {
-    throw new AppError(
-      "Phone number (or email and password) is required",
-      400,
-      "MISSING_CREDENTIALS"
-    );
+  if (!phone) {
+    throw new AppError("Phone number is required", 400, "MISSING_CREDENTIALS");
   }
 
   if (email) {
@@ -125,14 +114,12 @@ export async function registerStudent(input: {
     }
   }
 
-  const passwordHash = input.password ? await hashPassword(input.password) : null;
-
   const user = await prisma.$transaction(async (tx) => {
     const createdUser = await tx.user.create({
       data: {
         email: email ?? null,
-        phone: phone ?? null,
-        passwordHash,
+        phone,
+        passwordHash: null,
         fullName: input.fullName,
         role: UserRole.STUDENT,
         isActive: true,
@@ -146,12 +133,6 @@ export async function registerStudent(input: {
         district: input.district ?? null,
         preferredCourse: input.preferredCourse ?? null,
         termsAcceptedAt: input.termsAccepted ? new Date() : null,
-        dateOfBirth: input.dateOfBirth ? new Date(input.dateOfBirth) : null,
-        gender: input.gender ?? null,
-        category: input.category ?? null,
-        guardianName: input.guardianName ?? null,
-        guardianPhone: input.guardianPhone ?? null,
-        address: input.address ?? null,
       },
     });
 
