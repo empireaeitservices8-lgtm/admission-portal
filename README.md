@@ -1,6 +1,6 @@
 # SeatBlock — College Admission & Seat Booking Platform
 
-Authentication & User Management backend (Express.js + TypeScript + Prisma + TiDB Cloud + Redis) and Administrative Dashboard UI (Next.js + TypeScript + Tailwind CSS + Lucide React).
+Member 1 deliverables: Authentication & User Management backend (Express.js + TypeScript + Prisma + TiDB Cloud + Redis) and Administrative Dashboard UI (Next.js + TypeScript + Tailwind CSS + Lucide React).
 
 ## Project Structure
 
