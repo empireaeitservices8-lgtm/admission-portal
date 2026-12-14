@@ -3,6 +3,7 @@ import express from "express";
 import { env } from "./config/env";
 import { errorHandler, notFoundHandler } from "./middlewares/errorHandler";
 import apiRouter from "./routes";
+import { notifyAuditMutation } from "./services/audit.service";
 import { logger } from "./utils/logger";
 
 export function createApp() {
@@ -35,6 +36,12 @@ export function createApp() {
         statusCode: res.statusCode,
         durationMs: Date.now() - start,
       });
+      if (
+        res.statusCode < 400 &&
+        ["POST", "PUT", "PATCH", "DELETE"].includes(req.method.toUpperCase())
+      ) {
+        notifyAuditMutation();
+      }
     });
     next();
   });

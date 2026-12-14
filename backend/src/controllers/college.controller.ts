@@ -88,3 +88,13 @@ export async function approveCollege(req: Request, res: Response): Promise<void>
   );
 }
 
+export async function searchCatalog(req: Request, res: Response): Promise<void> {
+  const search =
+    typeof req.query.search === "string" && req.query.search.trim()
+      ? req.query.search.trim()
+      : undefined;
+  const limit = Number(req.query.limit ?? 12);
+  const items = await collegeService.searchCollegeCatalog({ search, limit });
+  sendSuccess(res, items, "College catalog suggestions fetched");
+}
+

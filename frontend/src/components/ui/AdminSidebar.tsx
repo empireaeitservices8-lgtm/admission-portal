@@ -57,18 +57,28 @@ export function AdminSidebar({
               key={item.href}
               href={item.href}
               onClick={onClose}
-              className={`flex items-center justify-between rounded-lg px-3 py-2.5 text-sm font-medium transition-colors ${
+              className={`group flex items-center justify-between rounded-xl px-3 py-2.5 text-sm font-medium transition-all ${
                 isActive
-                  ? "bg-blue-600 text-white"
-                  : "text-slate-300 hover:bg-slate-800 hover:text-white"
+                  ? "bg-blue-600 text-white shadow-sm shadow-blue-950/30"
+                  : "text-slate-300 hover:bg-slate-800/80 hover:text-white"
               }`}
             >
               <span className="flex items-center gap-3">
-                <Icon className="h-4 w-4 shrink-0" />
+                <Icon
+                  className={`h-4 w-4 shrink-0 transition-colors ${
+                    isActive ? "text-white" : "text-slate-400 group-hover:text-slate-200"
+                  }`}
+                />
                 <span>{item.label}</span>
               </span>
               {item.badge !== undefined && (
-                <span className="rounded-full bg-slate-800 px-2 py-0.5 text-xs text-slate-200">
+                <span
+                  className={`rounded-full px-2 py-0.5 text-xs font-semibold ${
+                    isActive
+                      ? "bg-white/20 text-white"
+                      : "bg-amber-500/20 text-amber-300 ring-1 ring-amber-400/30"
+                  }`}
+                >
                   {item.badge}
                 </span>
               )}
@@ -85,8 +95,10 @@ export function AdminSidebar({
 
   return (
     <>
-      {/* Desktop sidebar */}
-      <aside className="hidden w-64 shrink-0 lg:block">{navContent}</aside>
+      {/* Desktop sticky sidebar */}
+      <aside className="hidden w-64 shrink-0 lg:sticky lg:top-0 lg:block lg:h-screen">
+        {navContent}
+      </aside>
 
       {/* Mobile drawer */}
       {open && (

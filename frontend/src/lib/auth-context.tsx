@@ -4,6 +4,7 @@ import React, { createContext, useCallback, useContext, useEffect, useState } fr
 import { useRouter } from "next/navigation";
 import type { AuthUser, UserRole } from "@/types/auth";
 import { authApi, tokenStorage } from "./api-client";
+import { CONSULTANCY_ENABLED } from "./features";
 
 export function getDashboardRouteForRole(role: UserRole): string {
   switch (role) {
@@ -12,9 +13,9 @@ export function getDashboardRouteForRole(role: UserRole): string {
     case "COLLEGE_ADMIN":
       return "/college-admin";
     case "CONSULTANCY_ADMIN":
-      return "/consultancy";
+      return CONSULTANCY_ENABLED ? "/consultancy" : "/login";
     case "CONSULTANCY_STAFF":
-      return "/staff";
+      return CONSULTANCY_ENABLED ? "/staff" : "/login";
     case "STUDENT":
     default:
       return "/login";

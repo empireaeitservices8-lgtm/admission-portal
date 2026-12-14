@@ -27,6 +27,14 @@ enum QuotaType {
   NRI
   CONSULTANCY
   SCHOLARSHIP
+  RESERVED
+}
+
+enum CollegeManagementType {
+  GOVERNMENT
+  PRIVATE
+  AIDED
+  SELF_FINANCING
 }
 
 enum SeatHoldStatus {
@@ -109,9 +117,9 @@ model Role {
 
 model User {
   id            String    @id @default(cuid())
-  email         String    @unique @db.VarChar(191)
+  email         String?   @unique @db.VarChar(191)
   phone         String?   @unique @db.VarChar(20)
-  passwordHash  String    @db.VarChar(255)
+  passwordHash  String?   @db.VarChar(255)
   fullName      String    @db.VarChar(150)
   role          UserRole  @default(STUDENT)
   isActive      Boolean   @default(true)
@@ -163,29 +171,61 @@ model PasswordResetToken {
 }
 
 model College {
-  id            String   @id @default(cuid())
-  name          String   @db.VarChar(200)
-  code          String   @unique @db.VarChar(50)
-  city          String   @db.VarChar(100)
-  state         String   @db.VarChar(100)
-  country       String   @default("India") @db.VarChar(100)
-  accreditation String?  @db.VarChar(100)
-  website            String?   @db.VarChar(255)
-  admissionStartDate DateTime?
-  admissionEndDate   DateTime?
-  isActive           Boolean   @default(true)
-  adminUserId   String?
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
+  id                   String                 @id @default(cuid())
+  name                 String                 @db.VarChar(200)
+  code                 String                 @unique @db.VarChar(50)
+  description          String?                @db.Text
+  managementType       CollegeManagementType?
+  city                 String                 @db.VarChar(100)
+  district             String?                @db.VarChar(100)
+  state                String                 @db.VarChar(100)
+  country              String                 @default("India") @db.VarChar(100)
+  address              String?                @db.Text
+  pincode              String?                @db.VarChar(20)
+  locationMapUrl       String?                @db.Text
+  affiliatedUniversity String?                @db.VarChar(200)
+  approvalInfo         String?                @db.VarChar(255)
+  accreditation        String?                @db.VarChar(100)
+  facilities           Json?
+  officialPhone        String?                @db.VarChar(20)
+  officialEmail        String?                @db.VarChar(191)
+  website              String?                @db.VarChar(255)
+  admissionStartDate   DateTime?
+  admissionEndDate     DateTime?
+  isActive             Boolean                @default(true)
+  adminUserId          String?
+  createdAt            DateTime               @default(now())
+  updatedAt            DateTime               @updatedAt
 
   adminUser     User?                          @relation("CollegeAdmin", fields: [adminUserId], references: [id], onDelete: SetNull)
   departments   Department[]
   courses       Course[]
   consultancies CollegeConsultancyPermission[]
   applications  AdmissionApplication[]
+  savedColleges SavedCollege[]
 
   @@index([city, state])
+  @@index([state, district])
+  @@index([managementType])
   @@map("colleges")
+}
+
+model CollegeCatalog {
+  id            String   @id @default(cuid())
+  name          String   @db.VarChar(200)
+  code          String   @unique @db.VarChar(50)
+  city          String   @db.VarChar(100)
+  state         String   @default("Kerala") @db.VarChar(100)
+  country       String   @default("India") @db.VarChar(100)
+  accreditation String?  @db.VarChar(100)
+  website       String?  @db.VarChar(255)
+  departments   Json?
+  courses       Json?
+  createdAt     DateTime @default(now())
+
+  @@index([name])
+  @@index([city, state])
+  @@map("college_catalog")
 }
 
 model Department {
@@ -209,6 +249,7 @@ model Course {
   departmentId   String?
   name           String   @db.VarChar(200)
   code           String   @db.VarChar(50)
+  description    String?  @db.Text
   degreeType     String   @db.VarChar(50)
   durationYears  Int
   intakeCapacity Int
@@ -236,19 +277,39 @@ model Student {
   category      String?   @db.VarChar(50)
   guardianName  String?   @db.VarChar(150)
   guardianPhone String?   @db.VarChar(20)
-  address       String?   @db.Text
-  academicScore Decimal?  @db.Decimal(5, 2)
+  address         String?   @db.Text
+  state           String?   @db.VarChar(100)
+  district        String?   @db.VarChar(100)
+  preferredCourse String?   @db.VarChar(150)
+  termsAcceptedAt DateTime?
+  academicScore   Decimal?  @db.Decimal(5, 2)
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
 
-  user         User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
-  seatHolds    SeatHold[]
-  bookings     SeatBooking[]
-  applications AdmissionApplication[]
-  payments     Payment[]
-  documents    Document[]
+  user          User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  seatHolds     SeatHold[]
+  bookings      SeatBooking[]
+  applications  AdmissionApplication[]
+  payments      Payment[]
+  documents     Document[]
+  savedColleges SavedCollege[]
 
   @@map("students")
+}
+
+model SavedCollege {
+  id        String   @id @default(cuid())
+  studentId String   @map("student_id")
+  collegeId String   @map("college_id")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  student Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  college College @relation(fields: [collegeId], references: [id], onDelete: Cascade)
+
+  @@unique([studentId, collegeId])
+  @@index([studentId, createdAt])
+  @@index([collegeId])
+  @@map("saved_colleges")
 }
 
 model Consultancy {
@@ -283,8 +344,10 @@ model ConsultancyStaff {
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 
-  consultancy Consultancy @relation(fields: [consultancyId], references: [id], onDelete: Cascade)
-  user        User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  consultancy          Consultancy            @relation(fields: [consultancyId], references: [id], onDelete: Cascade)
+  user                 User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  assignedApplications AdmissionApplication[] @relation("AssignedCounselor")
+  followUpNotes        FollowUpNote[]
 
   @@unique([consultancyId, userId])
   @@map("consultancy_staff")
@@ -318,6 +381,7 @@ model SeatQuota {
   availableSeats Int
   heldSeats      Int       @default(0)
   bookedSeats    Int       @default(0)
+  bookingFee     Decimal?  @db.Decimal(12, 2)
   version        Int       @default(0)
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
@@ -410,24 +474,43 @@ model AdmissionApplication {
   courseId          String
   collegeId         String
   consultancyId     String?
+  assignedStaffId   String?
   status            ApplicationStatus @default(DRAFT)
   remarks           String?           @db.Text
   submittedAt       DateTime?
+  lastFollowUpAt    DateTime?
   reviewedBy        String?
   reviewedAt        DateTime?
   createdAt         DateTime          @default(now())
   updatedAt         DateTime          @updatedAt
 
-  booking     SeatBooking  @relation(fields: [bookingId], references: [id], onDelete: Restrict)
-  student     Student      @relation(fields: [studentId], references: [id], onDelete: Restrict)
-  course      Course       @relation(fields: [courseId], references: [id], onDelete: Restrict)
-  college     College      @relation(fields: [collegeId], references: [id], onDelete: Restrict)
-  consultancy Consultancy? @relation(fields: [consultancyId], references: [id], onDelete: SetNull)
-  documents   Document[]
+  booking       SeatBooking       @relation(fields: [bookingId], references: [id], onDelete: Restrict)
+  student       Student           @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  course        Course            @relation(fields: [courseId], references: [id], onDelete: Restrict)
+  college       College           @relation(fields: [collegeId], references: [id], onDelete: Restrict)
+  consultancy   Consultancy?      @relation(fields: [consultancyId], references: [id], onDelete: SetNull)
+  assignedStaff ConsultancyStaff? @relation("AssignedCounselor", fields: [assignedStaffId], references: [id], onDelete: SetNull)
+  documents     Document[]
+  followUpNotes FollowUpNote[]
 
   @@index([collegeId, status])
   @@index([studentId, status])
+  @@index([consultancyId, assignedStaffId])
   @@map("admission_applications")
+}
+
+model FollowUpNote {
+  id            String   @id @default(cuid())
+  applicationId String
+  staffId       String?
+  note          String   @db.Text
+  createdAt     DateTime @default(now())
+
+  application AdmissionApplication @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  staff       ConsultancyStaff?    @relation(fields: [staffId], references: [id], onDelete: SetNull)
+
+  @@index([applicationId, createdAt])
+  @@map("follow_up_notes")
 }
 
 model Payment {

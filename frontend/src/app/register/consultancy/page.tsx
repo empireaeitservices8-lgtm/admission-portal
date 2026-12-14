@@ -4,7 +4,8 @@ import React, { useState } from "react";
 import Link from "next/link";
 import { CheckCircle2, ShieldCheck } from "lucide-react";
 import { ApiClientError, authApi } from "@/lib/api-client";
-import { FormInput, useToast } from "@/components/ui";
+import { FeatureDisabledNotice, FormInput, useToast } from "@/components/ui";
+import { CONSULTANCY_ENABLED } from "@/lib/features";
 
 export default function ConsultancyRegisterPage() {
   const { showToast } = useToast();
@@ -46,6 +47,15 @@ export default function ConsultancyRegisterPage() {
     } finally {
       setSubmitting(false);
     }
+  }
+
+  if (!CONSULTANCY_ENABLED) {
+    return (
+      <FeatureDisabledNotice
+        title="Consultancy Registration Disabled"
+        description="Consultancy onboarding is currently disabled on this platform."
+      />
+    );
   }
 
   if (submitted) {

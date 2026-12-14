@@ -1,7 +1,20 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import { Building2, Download, Plus, Search, Trash2, Upload, X } from "lucide-react";
+import {
+  Ban,
+  Building2,
+  CheckCircle2,
+  Download,
+  Eye,
+  Pencil,
+  Plus,
+  Search,
+  Trash2,
+  Upload,
+  X,
+  XCircle,
+} from "lucide-react";
 import { SuperAdminShell } from "@/components/dashboards/SuperAdminShell";
 import {
   ConfirmDialog,
@@ -20,6 +33,7 @@ import {
   ApiClientError,
   collegesApi,
   usersApi,
+  type CollegeCatalogItem,
   type CollegeDetailsItem,
   type CollegeInput,
   type CollegeItem,
@@ -188,7 +202,7 @@ export default function SuperAdminCollegesPage() {
   });
   const [adminOptions, setAdminOptions] = useState<AuthUser[]>([]);
   const [adminSearchLoading, setAdminSearchLoading] = useState(false);
-  const [nameSuggestions, setNameSuggestions] = useState<CollegeItem[]>([]);
+  const [nameSuggestions, setNameSuggestions] = useState<CollegeCatalogItem[]>([]);
   const [showNameSuggestions, setShowNameSuggestions] = useState(false);
   const [searchingNames, setSearchingNames] = useState(false);
   const [deptRows, setDeptRows] = useState<
@@ -216,6 +230,12 @@ export default function SuperAdminCollegesPage() {
 
   const [deleteTarget, setDeleteTarget] = useState<CollegeItem | "ALL" | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [approvalTarget, setApprovalTarget] = useState<{
+    college: CollegeItem;
+    approved: boolean;
+    mode: "approve" | "reject" | "deactivate";
+  } | null>(null);
+  const [approving, setApproving] = useState(false);
 
   const fetchColleges = useCallback(async () => {
     setLoading(true);
@@ -260,7 +280,7 @@ export default function SuperAdminCollegesPage() {
   const searchUploadedColleges = useCallback(async (q: string) => {
     setSearchingNames(true);
     try {
-      const res = await collegesApi.list({
+      const res = await collegesApi.searchCatalog({
         ...(q.trim() ? { search: q.trim() } : {}),
         limit: 12,
       });
@@ -272,6 +292,45 @@ export default function SuperAdminCollegesPage() {
       setSearchingNames(false);
     }
   }, []);
+
+  function selectCatalogCollege(item: CollegeCatalogItem) {
+    setShowNameSuggestions(false);
+    setForm((prev) => ({
+      ...prev,
+      name: item.name,
+      code: item.code,
+      city: item.city,
+      state: item.state,
+      country: item.country || "India",
+      accreditation: item.accreditation ?? "",
+      website: item.website ?? "",
+      isActive: true,
+    }));
+    setDeptRows(
+      Array.isArray(item.departments)
+        ? item.departments.map((d) => ({ name: d.name, code: d.code }))
+        : []
+    );
+    setCourseRows(
+      Array.isArray(item.courses) && item.courses.length > 0
+        ? item.courses.map((c) => ({
+            name: c.name,
+            code: c.code,
+            degreeType: c.degreeType || "Undergraduate",
+            durationYears: String(c.durationYears || 3),
+            intakeCapacity: String(c.intakeCapacity || 60),
+            tuitionFee: String(c.tuitionFee ?? 50000),
+            bookingFee: String(c.bookingFee ?? 10000),
+            isActive: true,
+          }))
+        : []
+    );
+    showToast({
+      type: "info",
+      title: "Auto-filled college details",
+      message: `Loaded ${item.name} from uploaded catalog. Review and click Create College to add it.`,
+    });
+  }
 
   useEffect(() => {
     void fetchColleges();
@@ -416,17 +475,23 @@ export default function SuperAdminCollegesPage() {
       }));
     const validCourses = courseRows
       .filter((c) => c.name.trim())
-      .map((c) => ({
-        ...(c.id ? { id: c.id } : {}),
-        name: c.name.trim(),
-        ...(c.code.trim() ? { code: c.code.trim() } : {}),
-        degreeType: c.degreeType,
-        durationYears: Number(c.durationYears) || 3,
-        intakeCapacity: Number(c.intakeCapacity) || 60,
-        tuitionFee: Number(c.tuitionFee) || 50000,
-        bookingFee: Number(c.bookingFee) || 10000,
-        isActive: c.isActive,
-      }));
+      .map((c) => {
+        const duration = Number(c.durationYears);
+        const intake = Number(c.intakeCapacity);
+        const tuition = c.tuitionFee.trim() === "" ? 50000 : Number(c.tuitionFee);
+        const booking = c.bookingFee.trim() === "" ? 10000 : Number(c.bookingFee);
+        return {
+          ...(c.id ? { id: c.id } : {}),
+          name: c.name.trim(),
+          ...(c.code.trim() ? { code: c.code.trim() } : {}),
+          degreeType: c.degreeType,
+          durationYears: Number.isFinite(duration) && duration >= 1 ? duration : 3,
+          intakeCapacity: Number.isFinite(intake) && intake >= 1 ? intake : 60,
+          tuitionFee: Number.isFinite(tuition) && tuition >= 0 ? tuition : 50000,
+          bookingFee: Number.isFinite(booking) && booking >= 0 ? booking : 10000,
+          isActive: c.isActive,
+        };
+      });
 
     try {
       if (editingCollege) {
@@ -463,11 +528,23 @@ export default function SuperAdminCollegesPage() {
       setModalOpen(false);
       void fetchColleges();
     } catch (err) {
-      showToast({
-        type: "error",
-        title: "Save failed",
-        message: err instanceof ApiClientError ? err.message : "Could not save college",
-      });
+      if (err instanceof ApiClientError) {
+        const detailText = err.details
+          ?.slice(0, 3)
+          .map((d) => `${d.path.replace(/^body\./, "")}: ${d.message}`)
+          .join(" • ");
+        showToast({
+          type: "error",
+          title: "Save failed",
+          message: detailText ? `${err.message} — ${detailText}` : err.message,
+        });
+      } else {
+        showToast({
+          type: "error",
+          title: "Save failed",
+          message: "Could not save college",
+        });
+      }
     } finally {
       setSaving(false);
     }
@@ -540,6 +617,42 @@ export default function SuperAdminCollegesPage() {
     } finally {
       setImporting(false);
       setImportProgress("");
+    }
+  }
+
+  async function handleConfirmApproval() {
+    if (!approvalTarget) return;
+    setApproving(true);
+    try {
+      await collegesApi.approve(approvalTarget.college.id, {
+        approved: approvalTarget.approved,
+        ...(approvalTarget.mode === "reject"
+          ? { reason: "Rejected by Super Admin" }
+          : approvalTarget.mode === "deactivate"
+            ? { reason: "Deactivated by Super Admin" }
+            : {}),
+      });
+      showToast({
+        type: "success",
+        title:
+          approvalTarget.mode === "approve"
+            ? "College approved"
+            : approvalTarget.mode === "reject"
+              ? "College rejected"
+              : "College deactivated",
+        message: approvalTarget.college.name,
+      });
+      setApprovalTarget(null);
+      window.dispatchEvent(new Event("superadmin:notifications-updated"));
+      void fetchColleges();
+    } catch (err) {
+      showToast({
+        type: "error",
+        title: "Approval update failed",
+        message: err instanceof ApiClientError ? err.message : "Could not update college",
+      });
+    } finally {
+      setApproving(false);
     }
   }
 
@@ -691,34 +804,106 @@ export default function SuperAdminCollegesPage() {
             key: "status",
             header: "Status",
             render: (row) => (
-              <StatusBadge status={row.isActive ? "ACTIVE" : "INACTIVE"} />
+              <StatusBadge
+                status={
+                  row.isActive
+                    ? "ACTIVE"
+                    : row.adminUser
+                      ? "PENDING"
+                      : "INACTIVE"
+                }
+                label={
+                  row.isActive
+                    ? "Active"
+                    : row.adminUser
+                      ? "Pending Approval"
+                      : "Inactive"
+                }
+              />
             ),
           },
           {
             key: "actions",
             header: "Actions",
             render: (row) => (
-              <div className="flex items-center gap-3">
+              <div className="flex flex-nowrap items-center gap-1.5">
                 <button
                   type="button"
+                  title="View details"
+                  aria-label={`View details for ${row.name}`}
                   onClick={() => void openDetailsModal(row)}
-                  className="text-xs font-medium text-blue-600 hover:underline"
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-blue-600 transition-colors hover:border-blue-200 hover:bg-blue-50"
                 >
-                  Details
+                  <Eye className="h-4 w-4" />
                 </button>
+                {!row.isActive && row.adminUser && (
+                  <>
+                    <button
+                      type="button"
+                      title="Approve college"
+                      aria-label={`Approve ${row.name}`}
+                      onClick={() =>
+                        setApprovalTarget({
+                          college: row,
+                          approved: true,
+                          mode: "approve",
+                        })
+                      }
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-700 transition-colors hover:bg-emerald-100"
+                    >
+                      <CheckCircle2 className="h-4 w-4" />
+                    </button>
+                    <button
+                      type="button"
+                      title="Reject registration"
+                      aria-label={`Reject ${row.name}`}
+                      onClick={() =>
+                        setApprovalTarget({
+                          college: row,
+                          approved: false,
+                          mode: "reject",
+                        })
+                      }
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-rose-200 bg-rose-50 text-rose-700 transition-colors hover:bg-rose-100"
+                    >
+                      <XCircle className="h-4 w-4" />
+                    </button>
+                  </>
+                )}
+                {row.isActive && row.adminUser && (
+                  <button
+                    type="button"
+                    title="Deactivate college"
+                    aria-label={`Deactivate ${row.name}`}
+                    onClick={() =>
+                      setApprovalTarget({
+                        college: row,
+                        approved: false,
+                        mode: "deactivate",
+                      })
+                    }
+                    className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-amber-200 bg-amber-50 text-amber-700 transition-colors hover:bg-amber-100"
+                  >
+                    <Ban className="h-4 w-4" />
+                  </button>
+                )}
                 <button
                   type="button"
+                  title="Edit college"
+                  aria-label={`Edit ${row.name}`}
                   onClick={() => void openEditModal(row)}
-                  className="text-xs font-medium text-slate-700 hover:underline"
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900"
                 >
-                  Edit
+                  <Pencil className="h-4 w-4" />
                 </button>
                 <button
                   type="button"
+                  title="Delete college"
+                  aria-label={`Delete ${row.name}`}
                   onClick={() => setDeleteTarget(row)}
-                  className="text-xs font-medium text-rose-600 hover:underline"
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-rose-600 transition-colors hover:border-rose-200 hover:bg-rose-50"
                 >
-                  Delete
+                  <Trash2 className="h-4 w-4" />
                 </button>
               </div>
             ),
@@ -880,9 +1065,9 @@ export default function SuperAdminCollegesPage() {
                         No courses added for this college yet.
                       </p>
                     ) : (
-                      <div className="overflow-x-auto rounded-xl border border-slate-200">
+                      <div className="max-h-80 overflow-auto rounded-xl border border-slate-200">
                         <table className="min-w-full divide-y divide-slate-200 text-left text-xs">
-                          <thead className="bg-slate-50 font-semibold uppercase text-slate-500">
+                          <thead className="sticky top-0 z-10 bg-slate-50/95 font-semibold uppercase text-slate-500 shadow-[inset_0_-1px_0_0_#e2e8f0] backdrop-blur-xs">
                             <tr>
                               <th className="px-3 py-2.5">Course</th>
                               <th className="px-3 py-2.5">Degree</th>
@@ -1033,14 +1218,7 @@ export default function SuperAdminCollegesPage() {
                               <button
                                 key={item.id}
                                 type="button"
-                                onClick={() => {
-                                  void openEditModal(item);
-                                  showToast({
-                                    type: "info",
-                                    title: "Loaded existing college",
-                                    message: `Loaded ${item.name} with its courses and departments`,
-                                  });
-                                }}
+                                onClick={() => selectCatalogCollege(item)}
                                 className="flex w-full items-center justify-between px-3 py-2 text-left text-sm hover:bg-blue-50"
                               >
                                 <div className="min-w-0">
@@ -1375,7 +1553,7 @@ export default function SuperAdminCollegesPage() {
                 ))}
               </div>
 
-              <div className="flex justify-end gap-2 border-t border-slate-200 pt-4">
+              <div className="sticky bottom-0 -mx-6 -mb-6 flex justify-end gap-2 border-t border-slate-200 bg-white/95 px-6 py-4 backdrop-blur-xs">
                 <button
                   type="button"
                   onClick={() => setModalOpen(false)}
@@ -1523,6 +1701,35 @@ export default function SuperAdminCollegesPage() {
         loading={deleting}
         onConfirm={() => void handleConfirmDelete()}
         onCancel={() => setDeleteTarget(null)}
+      />
+
+      <ConfirmDialog
+        open={Boolean(approvalTarget)}
+        title={
+          approvalTarget?.mode === "approve"
+            ? "Approve College"
+            : approvalTarget?.mode === "reject"
+              ? "Reject College Registration"
+              : "Deactivate College"
+        }
+        description={
+          approvalTarget?.mode === "approve"
+            ? `Approve ${approvalTarget.college.name} and activate its College Admin account?`
+            : approvalTarget?.mode === "reject"
+              ? `Reject ${approvalTarget?.college.name ?? ""}? Its admin account will remain blocked from signing in.`
+              : `Deactivate ${approvalTarget?.college.name ?? ""}? Its admin account and active sessions will be disabled.`
+        }
+        confirmLabel={
+          approvalTarget?.mode === "approve"
+            ? "Approve"
+            : approvalTarget?.mode === "reject"
+              ? "Reject"
+              : "Deactivate"
+        }
+        variant={approvalTarget?.approved ? "primary" : "danger"}
+        loading={approving}
+        onConfirm={() => void handleConfirmApproval()}
+        onCancel={() => setApprovalTarget(null)}
       />
     </SuperAdminShell>
   );

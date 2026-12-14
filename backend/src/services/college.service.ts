@@ -1,5 +1,6 @@
 import { Prisma, UserRole } from "@prisma/client";
 import { prisma } from "../config/database";
+import { revokeAllUserRefreshTokens } from "./token.service";
 import type { AuthenticatedUser } from "../types/auth.types";
 import { AppError } from "../utils/appError";
 
@@ -178,6 +179,7 @@ export async function createCollege(
       intakeCapacity: number;
       tuitionFee: number;
       bookingFee: number;
+      isActive?: boolean;
     }>;
   }
 ) {
@@ -217,9 +219,9 @@ export async function createCollege(
       },
     });
 
-    if (input.isActive !== undefined && college.adminUserId) {
+    if (input.isActive !== undefined && created.adminUserId) {
       await tx.user.update({
-        where: { id: college.adminUserId },
+        where: { id: created.adminUserId },
         data: { isActive: input.isActive },
       });
     }
@@ -246,7 +248,7 @@ export async function createCollege(
           intakeCapacity: c.intakeCapacity || 60,
           tuitionFee: c.tuitionFee ?? 50000,
           bookingFee: c.bookingFee ?? 10000,
-          isActive: true,
+          isActive: c.isActive ?? true,
         })),
         skipDuplicates: true,
       });
@@ -267,7 +269,7 @@ export async function createCollege(
     });
 
     return created;
-  });
+  }, { timeout: 20000 });
 
   return college;
 }
@@ -414,7 +416,7 @@ export async function updateCollege(
     });
 
     return college;
-  });
+  }, { timeout: 20000 });
 
   return updated;
 }
@@ -758,7 +760,10 @@ export async function approveCollege(
     if (college.adminUserId) {
       await tx.user.update({
         where: { id: college.adminUserId },
-        data: { isActive: input.approved },
+        data: {
+          isActive: input.approved,
+          ...(input.approved ? { emailVerified: true } : {}),
+        },
       });
     }
 
@@ -775,6 +780,32 @@ export async function approveCollege(
     return college;
   });
 
+  if (!input.approved && updated.adminUserId) {
+    await revokeAllUserRefreshTokens(updated.adminUserId);
+  }
+
   return updated;
+}
+
+export async function searchCollegeCatalog(query: {
+  search?: string;
+  limit: number;
+}) {
+  const where: Prisma.CollegeCatalogWhereInput = query.search
+    ? {
+        OR: [
+          { name: { contains: query.search } },
+          { code: { contains: query.search } },
+          { city: { contains: query.search } },
+          { state: { contains: query.search } },
+        ],
+      }
+    : {};
+
+  return prisma.collegeCatalog.findMany({
+    where,
+    take: query.limit,
+    orderBy: { name: "asc" },
+  });
 }
 

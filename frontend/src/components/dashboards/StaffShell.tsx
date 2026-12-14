@@ -9,8 +9,9 @@ import {
   LayoutDashboard,
   Settings,
 } from "lucide-react";
-import { DashboardShell, type SidebarNavItem } from "@/components/ui";
+import { DashboardShell, FeatureDisabledNotice, type SidebarNavItem } from "@/components/ui";
 import { useAuth } from "@/lib/auth-context";
+import { CONSULTANCY_ENABLED } from "@/lib/features";
 
 const STAFF_NAV: SidebarNavItem[] = [
   { label: "Overview", href: "/staff", icon: LayoutDashboard },
@@ -26,6 +27,15 @@ export function StaffShell({ children }: { children: React.ReactNode }) {
   const label = user?.consultancy?.name
     ? `${user.consultancy.name} (Staff)`
     : "Consultancy Staff";
+
+  if (!CONSULTANCY_ENABLED) {
+    return (
+      <FeatureDisabledNotice
+        title="Consultancy Staff Portal Disabled"
+        description="Consultancy and staff features are currently disabled on this platform."
+      />
+    );
+  }
 
   return (
     <DashboardShell

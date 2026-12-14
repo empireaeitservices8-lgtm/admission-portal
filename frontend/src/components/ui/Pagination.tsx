@@ -17,7 +17,7 @@ export function Pagination({
   if (totalPages <= 1 && !totalItems) return null;
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 bg-white px-4 py-3 text-sm text-slate-600">
+    <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200/90 bg-white px-4 py-3 text-sm text-slate-600 shadow-xs">
       <div>
         Page <span className="font-medium text-slate-900">{page}</span> of{" "}
         <span className="font-medium text-slate-900">{Math.max(1, totalPages)}</span>

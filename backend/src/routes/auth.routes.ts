@@ -1,6 +1,7 @@
 import { Router } from "express";
 import * as authController from "../controllers/auth.controller";
 import { authenticate } from "../middlewares/auth.middleware";
+import { requireConsultancyEnabled } from "../middlewares/feature.middleware";
 import { validate } from "../middlewares/validate.middleware";
 import {
   changePasswordSchema,
@@ -27,6 +28,7 @@ router.post(
 );
 router.post(
   "/register/consultancy",
+  requireConsultancyEnabled,
   validate(registerConsultancySchema),
   authController.registerConsultancy
 );
@@ -40,8 +42,18 @@ router.post(
 router.post("/login", validate(loginSchema), authController.login);
 router.post("/super-admin/login", validate(loginSchema), authController.superAdminLogin);
 router.post("/college-admin/login", validate(loginSchema), authController.collegeAdminLogin);
-router.post("/consultancy/login", validate(loginSchema), authController.consultancyLogin);
-router.post("/staff/login", validate(loginSchema), authController.staffLogin);
+router.post(
+  "/consultancy/login",
+  requireConsultancyEnabled,
+  validate(loginSchema),
+  authController.consultancyLogin
+);
+router.post(
+  "/staff/login",
+  requireConsultancyEnabled,
+  validate(loginSchema),
+  authController.staffLogin
+);
 
 // Student OTP login (request + verify)
 router.post(

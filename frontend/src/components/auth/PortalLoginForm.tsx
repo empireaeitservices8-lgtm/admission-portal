@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { ArrowRight, ShieldCheck } from "lucide-react";
 import { ApiClientError } from "@/lib/api-client";
 import { getDashboardRouteForRole, useAuth } from "@/lib/auth-context";
+import { CONSULTANCY_ENABLED } from "@/lib/features";
 import { FormInput, useToast } from "@/components/ui";
 
 export function PortalLoginForm({
@@ -114,7 +115,7 @@ export function PortalLoginForm({
           </button>
         </form>
 
-        {showConsultancyRegister && (
+        {showConsultancyRegister && CONSULTANCY_ENABLED && (
           <div className="mt-6 border-t border-slate-100 pt-4 text-center text-xs text-slate-500">
             New consultancy partner?{" "}
             <Link
