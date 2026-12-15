@@ -119,7 +119,7 @@ export function calculateHaversineDistanceKm(
 
 export function computeQuotaFeeBreakdown(
   quotaBookingFee: Prisma.Decimal | number | null | undefined,
-  courseBookingFee: Prisma.Decimal | number
+  _courseBookingFee?: Prisma.Decimal | number
 ): {
   bookingFee: number;
   convenienceFee: number;
@@ -127,14 +127,14 @@ export function computeQuotaFeeBreakdown(
   feeSource: "QUOTA" | "COURSE";
 } {
   const hasExplicitQuotaFee = quotaBookingFee !== null && quotaBookingFee !== undefined;
-  const bookingFee = hasExplicitQuotaFee ? Number(quotaBookingFee) : Number(courseBookingFee);
+  const bookingFee = hasExplicitQuotaFee ? Number(quotaBookingFee) : 0;
   const convenienceFee = bookingFee > 0 ? DEFAULT_CONVENIENCE_FEE_INR : 0;
 
   return {
     bookingFee,
     convenienceFee,
     totalAmount: bookingFee + convenienceFee,
-    feeSource: hasExplicitQuotaFee ? "QUOTA" : "COURSE",
+    feeSource: "QUOTA",
   };
 }
 
@@ -743,7 +743,8 @@ export async function getStudentCollegeCourses(collegeId: string) {
         admissionStatus: admissionOpen ? "OPEN" : "CLOSED",
         academicYear: getLatestAcademicYear(course.seatQuotas),
         availableCategories: course.seatQuotas.map((q) => {
-          const fees = computeQuotaFeeBreakdown(q.bookingFee, course.bookingFee);
+          const fees = computeQuotaFeeBreakdown(q.bookingFee);
+          const hasQuotaFee = q.bookingFee !== null && q.bookingFee !== undefined;
           return {
             seatQuotaId: q.id,
             quotaType: q.quotaType,
@@ -752,7 +753,7 @@ export async function getStudentCollegeCourses(collegeId: string) {
             availableSeats: q.availableSeats,
             totalSeats: q.totalSeats,
             bookingFee: fees.bookingFee,
-            canBook: admissionOpen && q.availableSeats > 0,
+            canBook: admissionOpen && q.availableSeats > 0 && hasQuotaFee,
           };
         }),
         totalSeats,
@@ -809,17 +810,20 @@ export async function getStudentCourseSeats(
 
   const categories = course.seatQuotas.map((quota) => {
     const isFull = quota.availableSeats <= 0;
-    const canBook = admissionOpen && !isFull;
-    const feeBreakdown = computeQuotaFeeBreakdown(quota.bookingFee, course.bookingFee);
+    const hasQuotaFee = quota.bookingFee !== null && quota.bookingFee !== undefined;
+    const canBook = admissionOpen && !isFull && hasQuotaFee;
+    const feeBreakdown = computeQuotaFeeBreakdown(quota.bookingFee);
 
     const status =
       !admissionOpen
         ? "CLOSED"
         : isFull
           ? "FULL"
-          : quota.availableSeats <= 5
-            ? "LIMITED"
-            : "AVAILABLE";
+          : !hasQuotaFee
+            ? "FEE_NOT_SET"
+            : quota.availableSeats <= 5
+              ? "LIMITED"
+              : "AVAILABLE";
 
     return {
       seatQuotaId: quota.id,

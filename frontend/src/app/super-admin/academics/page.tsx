@@ -118,7 +118,6 @@ export default function SuperAdminAcademicsPage() {
     durationYears: "3",
     intakeCapacity: "60",
     tuitionFee: "50000",
-    bookingFee: "10000",
     isActive: true,
   });
 
@@ -345,7 +344,6 @@ export default function SuperAdminAcademicsPage() {
       durationYears: "3",
       intakeCapacity: "60",
       tuitionFee: "50000",
-      bookingFee: "10000",
       isActive: true,
     });
     setCourseFormOpen(true);
@@ -360,7 +358,6 @@ export default function SuperAdminAcademicsPage() {
       durationYears: String(course.durationYears),
       intakeCapacity: String(course.intakeCapacity),
       tuitionFee: String(course.tuitionFee),
-      bookingFee: String(course.bookingFee),
       isActive: course.isActive,
     });
     setCourseFormOpen(true);
@@ -380,7 +377,6 @@ export default function SuperAdminAcademicsPage() {
           degreeType: courseForm.degreeType,
           durationYears: Number(courseForm.durationYears),
           intakeCapacity: Number(courseForm.intakeCapacity),
-          bookingFee: Number(courseForm.bookingFee),
           isActive: courseForm.isActive,
         });
         showToast({ type: "success", title: "Course updated", message: courseForm.name });
@@ -393,7 +389,6 @@ export default function SuperAdminAcademicsPage() {
           durationYears: Number(courseForm.durationYears),
           intakeCapacity: Number(courseForm.intakeCapacity),
           tuitionFee: Number(courseForm.tuitionFee),
-          bookingFee: Number(courseForm.bookingFee),
         });
         showToast({ type: "success", title: "Course added", message: courseForm.name });
       }
@@ -870,15 +865,6 @@ export default function SuperAdminAcademicsPage() {
                 value={courseForm.intakeCapacity}
                 onChange={(e) =>
                   setCourseForm({ ...courseForm, intakeCapacity: e.target.value })
-                }
-                required
-              />
-              <FormInput
-                label="Default Booking Fee (INR)"
-                type="number"
-                value={courseForm.bookingFee}
-                onChange={(e) =>
-                  setCourseForm({ ...courseForm, bookingFee: e.target.value })
                 }
                 required
               />
