@@ -4,6 +4,15 @@ import type { StudentCollegeListQuery } from "../types/student.types.js";
 import { AppError } from "../utils/appError.js";
 import { getAuthenticatedStudentRecord } from "./studentDashboard.service.js";
 import { getSavedCollegeIdsSet, isCollegeSaved } from "./studentSavedCollege.service.js";
+import {
+  buildCoursePreFilterTokens,
+  buildTextSearchTokens,
+  matchesCourseQuery,
+  matchesNormalizedText,
+  normalizeDistrictName,
+  normalizeStateName,
+  normalizeText,
+} from "../utils/normalization.util.js";
 
 const DEFAULT_CONVENIENCE_FEE_INR = 20;
 const RESERVATION_DURATION_MINUTES = 15;
@@ -161,8 +170,10 @@ export async function listStudentColleges(userId: string, query: StudentCollegeL
   const student = await getAuthenticatedStudentRecord(userId);
   const now = new Date();
 
-  const stateFilter = query.state?.trim() || query.stateId?.trim();
-  const districtFilter = query.district?.trim() || query.districtId?.trim();
+  const stateFilter = normalizeStateName(query.state || query.stateId);
+  const districtFilter = normalizeDistrictName(query.district || query.districtId);
+  const courseNameQuery = normalizeText(query.courseName);
+  const searchQuery = normalizeText(query.search);
   const managementFilter = resolveManagementTypeFilter(query.managementType);
 
   if (managementFilter === "INVALID") {
@@ -209,15 +220,19 @@ export async function listStudentColleges(userId: string, query: StudentCollegeL
     ...(query.hasAvailableSeats ? { availableSeats: { gt: 0 } } : {}),
   };
 
+  const coursePreFilterTokens = buildCoursePreFilterTokens(courseNameQuery);
+  const searchTextTokens = buildTextSearchTokens(searchQuery);
+  const searchCourseTokens = buildCoursePreFilterTokens(searchQuery);
+
   const courseWhere: Prisma.CourseWhereInput = {
     isActive: true,
     ...(query.courseId ? { id: query.courseId } : {}),
-    ...(query.courseName
+    ...(coursePreFilterTokens.length > 0
       ? {
-          OR: [
-            { name: { contains: query.courseName } },
-            { code: { equals: query.courseName } },
-          ],
+          OR: coursePreFilterTokens.flatMap((token) => [
+            { name: { contains: token } },
+            { code: { contains: token } },
+          ]),
         }
       : {}),
     ...(hasQuotaFilter || query.hasAvailableSeats
@@ -251,31 +266,36 @@ export async function listStudentColleges(userId: string, query: StudentCollegeL
     });
   }
 
-  if (query.search) {
-    andClauses.push({
-      OR: [
-        { name: { contains: query.search } },
-        { code: { contains: query.search } },
-        { city: { contains: query.search } },
-        { district: { contains: query.search } },
-        {
-          courses: {
-            some: {
-              isActive: true,
-              OR: [
-                { name: { contains: query.search } },
-                { code: { contains: query.search } },
-              ],
-            },
+  if (searchQuery) {
+    const searchOrClauses: Prisma.CollegeWhereInput[] = [];
+    for (const token of searchTextTokens) {
+      searchOrClauses.push(
+        { name: { contains: token } },
+        { code: { contains: token } },
+        { city: { contains: token } },
+        { district: { contains: token } },
+        { state: { contains: token } },
+        { affiliatedUniversity: { contains: token } }
+      );
+    }
+    for (const token of searchCourseTokens) {
+      searchOrClauses.push({
+        courses: {
+          some: {
+            isActive: true,
+            OR: [{ name: { contains: token } }, { code: { contains: token } }],
           },
         },
-      ],
-    });
+      });
+    }
+    if (searchOrClauses.length > 0) {
+      andClauses.push({ OR: searchOrClauses });
+    }
   }
 
   const where: Prisma.CollegeWhereInput = {
     isActive: true,
-    ...(stateFilter ? { state: { equals: stateFilter } } : {}),
+    ...(stateFilter ? { state: { contains: stateFilter } } : {}),
     ...(managementFilter && managementFilter !== "ALL"
       ? { managementType: managementFilter }
       : {}),
@@ -285,7 +305,7 @@ export async function listStudentColleges(userId: string, query: StudentCollegeL
           admissionEndDate: { gte: now },
         }
       : {}),
-    ...(query.courseId || query.courseName || hasQuotaFilter || query.hasAvailableSeats
+    ...(query.courseId || courseNameQuery || hasQuotaFilter || query.hasAvailableSeats
       ? {
           courses: {
             some: courseWhere,
@@ -297,20 +317,24 @@ export async function listStudentColleges(userId: string, query: StudentCollegeL
 
   const sortBy = query.sortBy ?? "name_asc";
   const usedNearestFallback = sortBy === "nearest";
+  const requiresInMemoryNormalizedFilter = Boolean(
+    stateFilter || districtFilter || courseNameQuery || searchQuery
+  );
   const canPaginateInDb =
-    sortBy === "name_asc" || sortBy === "name_desc" || sortBy === "nearest";
+    !requiresInMemoryNormalizedFilter &&
+    (sortBy === "name_asc" || sortBy === "name_desc" || sortBy === "nearest");
 
   const includeClause = {
     courses: {
       where: {
         isActive: true,
         ...(query.courseId ? { id: query.courseId } : {}),
-        ...(query.courseName
+        ...(coursePreFilterTokens.length > 0
           ? {
-              OR: [
-                { name: { contains: query.courseName } },
-                { code: { equals: query.courseName } },
-              ],
+              OR: coursePreFilterTokens.flatMap((token) => [
+                { name: { contains: token } },
+                { code: { contains: token } },
+              ]),
             }
           : {}),
       },
@@ -351,10 +375,64 @@ export async function listStudentColleges(userId: string, query: StudentCollegeL
     const rows = await prisma.college.findMany({
       where,
       include: includeClause,
-      orderBy: { name: "asc" },
+      orderBy: { name: sortBy === "name_desc" ? "desc" : "asc" },
     });
-    colleges = rows;
-    totalCount = rows.length;
+
+    const filteredRows = rows
+      .map((college) => {
+        if (stateFilter && normalizeStateName(college.state) !== stateFilter) {
+          return null;
+        }
+        if (districtFilter) {
+          const distNorm = normalizeDistrictName(college.district);
+          const cityNorm = normalizeDistrictName(college.city);
+          if (!distNorm.includes(districtFilter) && !cityNorm.includes(districtFilter)) {
+            return null;
+          }
+        }
+
+        const matchedCourses = courseNameQuery
+          ? college.courses.filter((c) => matchesCourseQuery(c.name, c.code, courseNameQuery))
+          : college.courses;
+
+        if (courseNameQuery) {
+          const hasEligibleCourse = matchedCourses.some((course) =>
+            hasQuotaFilter || query.hasAvailableSeats ? course.seatQuotas.length > 0 : true
+          );
+          if (!hasEligibleCourse) {
+            return null;
+          }
+        }
+
+        if (searchQuery) {
+          const collegeMatches = matchesNormalizedText(
+            [
+              college.name,
+              college.code,
+              college.city,
+              college.district,
+              college.state,
+              college.affiliatedUniversity,
+            ],
+            searchQuery
+          );
+          const courseMatches = matchedCourses.some((c) =>
+            matchesCourseQuery(c.name, c.code, searchQuery)
+          );
+          if (!collegeMatches && !courseMatches) {
+            return null;
+          }
+        }
+
+        return {
+          ...college,
+          courses: matchedCourses,
+        };
+      })
+      .filter((row): row is NonNullable<typeof row> => row !== null);
+
+    colleges = filteredRows;
+    totalCount = filteredRows.length;
   }
 
   const savedIds = await getSavedCollegeIdsSet(
@@ -445,6 +523,8 @@ export async function listStudentColleges(userId: string, query: StudentCollegeL
           return (a.minAnnualFee ?? Number.MAX_SAFE_INTEGER) - (b.minAnnualFee ?? Number.MAX_SAFE_INTEGER);
         case "fee_desc":
           return (b.minAnnualFee ?? 0) - (a.minAnnualFee ?? 0);
+        case "name_desc":
+          return b.collegeName.localeCompare(a.collegeName);
         default:
           return a.collegeName.localeCompare(b.collegeName);
       }

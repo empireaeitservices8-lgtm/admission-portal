@@ -169,7 +169,25 @@ describe("Mounted /api/v1/student Express HTTP Integration (Mocked DB)", () => {
     mockPrismaDelegate("course", {
       findFirst: async () => ({ id: "crs-1", name: "B.Sc. Nursing" }),
     });
-    mockPrismaDelegate("college", { count: async () => 2 });
+    mockPrismaDelegate("college", {
+      count: async () => 2,
+      findMany: async () => [
+        {
+          id: "col-1",
+          state: "Kerala",
+          district: "Ernakulam",
+          city: "Kochi",
+          courses: [{ name: "B.Sc. Nursing", code: "BSCN" }],
+        },
+        {
+          id: "col-2",
+          state: "kerala",
+          district: "ernakulam",
+          city: "Aluva",
+          courses: [{ name: "Bachelor of Science in Nursing", code: "BSN" }],
+        },
+      ],
+    });
     mockPrismaDelegate("notification", { count: async () => 3 });
 
     const dashRes = await httpJson("/student/dashboard", { token });
@@ -593,5 +611,124 @@ describe("Mounted /api/v1/student Express HTTP Integration (Mocked DB)", () => {
     );
     const pdfBytes = Buffer.from(await pdfRes.arrayBuffer());
     assert.equal(pdfBytes.subarray(0, 5).toString("utf8"), "%PDF-");
+  });
+
+  it("returns normalized states, districts, permanent BSc Nursing dashboard card, and matching college listing over HTTP", async () => {
+    const token = mockAuthenticatedStudentUser();
+
+    mockPrismaDelegate("student", {
+      findUnique: async () => ({
+        id: "stu-http-1",
+        userId: "user-http-1",
+        preferredCourse: "Engineering",
+        state: "Kerala",
+        district: "Ernakulam",
+        category: "General Merit",
+        user: {
+          id: "user-http-1",
+          fullName: "Anjali S",
+          email: null,
+          phone: "9876543210",
+          isActive: true,
+        },
+      }),
+    });
+    mockPrismaDelegate("seatHold", { findMany: async () => [] });
+    mockPrismaDelegate("course", { findFirst: async () => ({ id: "crs-eng", name: "Engineering" }) });
+    mockPrismaDelegate("notification", { count: async () => 0 });
+    mockPrismaDelegate("savedCollege", { findMany: async () => [] });
+    mockPrismaDelegate("college", {
+      count: async () => 2,
+      findMany: async () => [
+        {
+          id: "col-1",
+          name: "St. Joseph's College of Nursing",
+          code: "SJCN",
+          managementType: "PRIVATE",
+          affiliatedUniversity: "KUHS",
+          locationMapUrl: null,
+          state: "kerala",
+          district: "ernakulam",
+          city: "Kochi",
+          country: "India",
+          address: "MG Road",
+          pincode: "682011",
+          isActive: true,
+          admissionStartDate: null,
+          admissionEndDate: null,
+          courses: [
+            {
+              id: "c1",
+              name: "B.Sc. Nursing",
+              code: "BSCN",
+              description: null,
+              degreeType: "UG",
+              durationYears: 4,
+              tuitionFee: 80000,
+              bookingFee: 500,
+              department: null,
+              seatQuotas: [],
+            },
+          ],
+        },
+        {
+          id: "col-2",
+          name: "Amrita School of Nursing",
+          code: "ASN",
+          managementType: "PRIVATE",
+          affiliatedUniversity: "KUHS",
+          locationMapUrl: null,
+          state: " KERALA ",
+          district: "ERNAKULAM",
+          city: "Aluva",
+          country: "India",
+          address: "NH Bypass",
+          pincode: "683101",
+          isActive: true,
+          admissionStartDate: null,
+          admissionEndDate: null,
+          courses: [
+            {
+              id: "c2",
+              name: "Bachelor of Science in Nursing",
+              code: "BSN",
+              description: null,
+              degreeType: "UG",
+              durationYears: 4,
+              tuitionFee: 90000,
+              bookingFee: 500,
+              department: null,
+              seatQuotas: [],
+            },
+          ],
+        },
+      ],
+    });
+
+    const statesRes = await httpJson("/student/states", { token });
+    assert.equal(statesRes.status, 200);
+    assert.deepEqual(statesRes.json.data, [{ id: "kerala", name: "Kerala" }]);
+
+    const districtsRes = await httpJson("/student/districts?state=kerala", { token });
+    assert.equal(districtsRes.status, 200);
+    assert.deepEqual(districtsRes.json.data, [
+      { id: "ernakulam", name: "Ernakulam", state: "Kerala" },
+    ]);
+
+    const dashRes = await httpJson("/student/dashboard", { token });
+    assert.equal(dashRes.status, 200);
+    const cards = dashRes.json.data?.cards as {
+      preferredCourse: { title: string; subtitle: string; courseName: string; collegeCount: number };
+    };
+    assert.equal(cards.preferredCourse.title, "BSc Nursing");
+    assert.equal(cards.preferredCourse.subtitle, "Colleges near you");
+    assert.equal(cards.preferredCourse.collegeCount, 2);
+
+    const listRes = await httpJson(
+      "/student/colleges?state=KERALA&district=Ernakulam&courseName=BSC%20NURSING",
+      { token }
+    );
+    assert.equal(listRes.status, 200);
+    assert.equal(listRes.json.pagination?.total, cards.preferredCourse.collegeCount);
   });
 });

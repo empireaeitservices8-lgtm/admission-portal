@@ -153,7 +153,7 @@ describe("Student Backend - Validators & Geographic Helpers", () => {
 });
 
 describe("Student Backend - Dashboard & College Discovery", () => {
-  it("returns dynamic preferred course counts without hardcoding B.Sc. Nursing", async () => {
+  it("returns permanent BSc Nursing second card while keeping dynamic student preferredCourse and Admission Started/NRI counts", async () => {
     mockPrismaDelegate("student", {
       findUnique: async () =>
         createMockStudentRecord({ preferredCourse: "B.Tech", state: "Kerala", district: "Ernakulam" }),
@@ -170,9 +170,24 @@ describe("Student Backend - Dashboard & College Discovery", () => {
       count: async () => {
         callIndex += 1;
         if (callIndex === 1) return 4; // admissionStarted
-        if (callIndex === 2) return 2; // preferredCourse
         return 1; // nriSeats
       },
+      findMany: async () => [
+        {
+          id: "col-1",
+          state: "Kerala",
+          district: "Ernakulam",
+          city: "Kochi",
+          courses: [{ name: "B.Sc. Nursing", code: "BSCN" }],
+        },
+        {
+          id: "col-2",
+          state: "kerala",
+          district: "ERNAKULAM",
+          city: "Aluva",
+          courses: [{ name: "BSc-Nursing", code: "BSN" }],
+        },
+      ],
     });
     mockPrismaDelegate("notification", {
       count: async () => 3,
@@ -181,7 +196,15 @@ describe("Student Backend - Dashboard & College Discovery", () => {
     const dashboard = await studentDashboardService.getStudentDashboard("user-1", {});
     assert.equal(dashboard.student.initials, "AS");
     assert.equal(dashboard.preferredCourse?.name, "B.Tech Computer Science");
+    assert.deepEqual(Object.keys(dashboard.cards), [
+      "admissionStarted",
+      "preferredCourse",
+      "nriSeats",
+    ]);
     assert.equal(dashboard.cards.admissionStarted.collegeCount, 4);
+    assert.equal(dashboard.cards.preferredCourse.title, "BSc Nursing");
+    assert.equal(dashboard.cards.preferredCourse.subtitle, "Colleges near you");
+    assert.equal(dashboard.cards.preferredCourse.courseName, "BSc Nursing");
     assert.equal(dashboard.cards.preferredCourse.collegeCount, 2);
     assert.equal(dashboard.cards.nriSeats.collegeCount, 1);
     assert.equal(dashboard.unreadNotificationCount, 3);
