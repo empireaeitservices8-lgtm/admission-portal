@@ -151,11 +151,12 @@ describe("Auth & User Management Integration", () => {
     assert.equal(reg.json.success, true);
     assert.equal(reg.json.data?.phone, studentPhone);
     assert.ok(reg.json.data?.token);
-    assert.deepEqual(Object.keys(reg.json.data ?? {}), ["phone", "token"]);
+    assert.ok(reg.json.data?.accessToken);
+    assert.ok(reg.json.data?.refreshToken);
 
     studentTokens = {
-      accessToken: String(reg.json.data?.token),
-      refreshToken: "",
+      accessToken: String(reg.json.data?.accessToken),
+      refreshToken: String(reg.json.data?.refreshToken),
     };
 
     const me = await api("/auth/me", { token: studentTokens.accessToken });
@@ -182,31 +183,40 @@ describe("Auth & User Management Integration", () => {
     assert.equal(okVerify.status, 200);
     assert.equal((okVerify.json as { isRegister?: boolean }).isRegister, true);
     assert.equal(okVerify.json.message, "OTP verified successfully");
-    assert.deepEqual(Object.keys(okVerify.json.data ?? {}), ["phone", "token"]);
     assert.equal(okVerify.json.data?.phone, studentPhone);
     assert.ok(okVerify.json.data?.token);
+    assert.ok(okVerify.json.data?.accessToken);
+    assert.ok(okVerify.json.data?.refreshToken);
+
+    studentTokens = {
+      accessToken: String(okVerify.json.data?.accessToken),
+      refreshToken: String(okVerify.json.data?.refreshToken),
+    };
   });
 
-  it("rotates refresh token and detects reuse", async () => {
-    const saLogin = await api("/auth/super-admin/login", {
+  it("rotates student refresh token, rejects invalid refresh token, and detects reuse", async () => {
+    // Passing an access token as refreshToken must fail with INVALID_REFRESH_TOKEN
+    const invalidRefresh = await api("/auth/refresh", {
       method: "POST",
-      body: { email: superAdminEmail, password },
+      body: { refreshToken: studentTokens.accessToken },
     });
-    assert.equal(saLogin.status, 200);
-    const initialRefresh = String(saLogin.json.data?.refreshToken);
+    assert.equal(invalidRefresh.status, 401);
+    assert.equal(invalidRefresh.json.code, "INVALID_REFRESH_TOKEN");
 
+    // Valid student refresh token returns new accessToken + rotated refreshToken
     const refreshed = await api("/auth/refresh", {
       method: "POST",
-      body: { refreshToken: initialRefresh },
+      body: { refreshToken: studentTokens.refreshToken },
     });
     assert.equal(refreshed.status, 200);
+    assert.ok(refreshed.json.data?.accessToken);
     const nextRefresh = String(refreshed.json.data?.refreshToken);
-    assert.notEqual(nextRefresh, initialRefresh);
+    assert.notEqual(nextRefresh, studentTokens.refreshToken);
 
     // Presenting old refresh token again must trigger reuse detection (401)
     const reuse = await api("/auth/refresh", {
       method: "POST",
-      body: { refreshToken: initialRefresh },
+      body: { refreshToken: studentTokens.refreshToken },
     });
     assert.equal(reuse.status, 401);
     assert.equal(reuse.json.code, "TOKEN_REUSE_DETECTED");

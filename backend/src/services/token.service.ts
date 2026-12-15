@@ -73,7 +73,10 @@ export function verifyAccessToken(token: string): JwtAccessPayload {
     return decoded;
   } catch (err) {
     if (err instanceof AppError) throw err;
-    throw new AppError("Invalid or expired access token", 401, "INVALID_TOKEN");
+    if (err instanceof jwt.TokenExpiredError) {
+      throw new AppError("Access token expired", 401, "TOKEN_EXPIRED");
+    }
+    throw new AppError("Invalid access token", 401, "INVALID_TOKEN");
   }
 }
 
@@ -86,7 +89,10 @@ export function verifyRefreshToken(token: string): JwtRefreshPayload {
     return decoded;
   } catch (err) {
     if (err instanceof AppError) throw err;
-    throw new AppError("Invalid or expired refresh token", 401, "INVALID_REFRESH_TOKEN");
+    if (err instanceof jwt.TokenExpiredError) {
+      throw new AppError("Refresh token expired", 401, "REFRESH_TOKEN_EXPIRED");
+    }
+    throw new AppError("Invalid refresh token", 401, "INVALID_REFRESH_TOKEN");
   }
 }
 
