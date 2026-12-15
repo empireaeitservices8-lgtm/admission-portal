@@ -119,6 +119,7 @@ export async function listSeatBookings(
             id: true,
             academicYear: true,
             quotaType: true,
+            bookingFee: true,
             course: {
               select: {
                 id: true,
@@ -189,7 +190,9 @@ export async function listSeatBookings(
       },
       academicYear: b.seatQuota.academicYear,
       quotaType: b.seatQuota.quotaType,
-      amount: Number(b.payments[0]?.amount ?? b.seatQuota.course.bookingFee),
+      amount: Number(
+        b.payments[0]?.amount ?? b.seatQuota.bookingFee ?? b.seatQuota.course.bookingFee
+      ),
       paymentStatus: b.payments[0]?.status ?? null,
     })),
     total,
@@ -245,6 +248,7 @@ export async function listSeatHolds(
             id: true,
             academicYear: true,
             quotaType: true,
+            bookingFee: true,
             course: {
               select: {
                 id: true,
@@ -279,7 +283,9 @@ export async function listSeatHolds(
         id: h.seatQuota.course.id,
         name: h.seatQuota.course.name,
         code: h.seatQuota.course.code,
-        bookingFee: Number(h.seatQuota.course.bookingFee),
+        bookingFee: Number(
+          h.seatQuota.bookingFee ?? h.seatQuota.course.bookingFee
+        ),
       },
       academicYear: h.seatQuota.academicYear,
       quotaType: h.seatQuota.quotaType,

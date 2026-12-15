@@ -169,6 +169,8 @@ export async function createCollege(
     accreditation?: string;
     website?: string;
     isActive: boolean;
+    admissionStartDate?: string | null;
+    admissionEndDate?: string | null;
     adminUserId?: string | null;
     departments?: Array<{ name: string; code: string }>;
     courses?: Array<{
@@ -212,6 +214,20 @@ export async function createCollege(
         accreditation: input.accreditation || null,
         website: input.website || null,
         isActive: input.isActive,
+        ...(input.admissionStartDate !== undefined
+          ? {
+              admissionStartDate: input.admissionStartDate
+                ? new Date(input.admissionStartDate)
+                : null,
+            }
+          : {}),
+        ...(input.admissionEndDate !== undefined
+          ? {
+              admissionEndDate: input.admissionEndDate
+                ? new Date(input.admissionEndDate)
+                : null,
+            }
+          : {}),
         adminUserId: input.adminUserId ?? null,
       },
       include: {
@@ -286,6 +302,8 @@ export async function updateCollege(
     accreditation?: string;
     website?: string;
     isActive?: boolean;
+    admissionStartDate?: string | null;
+    admissionEndDate?: string | null;
     adminUserId?: string | null;
     departments?: Array<{ id?: string; name: string; code: string }>;
     courses?: Array<{
@@ -329,6 +347,20 @@ export async function updateCollege(
           : {}),
         ...(input.website !== undefined ? { website: input.website || null } : {}),
         ...(input.isActive !== undefined ? { isActive: input.isActive } : {}),
+        ...(input.admissionStartDate !== undefined
+          ? {
+              admissionStartDate: input.admissionStartDate
+                ? new Date(input.admissionStartDate)
+                : null,
+            }
+          : {}),
+        ...(input.admissionEndDate !== undefined
+          ? {
+              admissionEndDate: input.admissionEndDate
+                ? new Date(input.admissionEndDate)
+                : null,
+            }
+          : {}),
         ...(input.adminUserId !== undefined
           ? { adminUserId: input.adminUserId || null }
           : {}),

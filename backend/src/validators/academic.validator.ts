@@ -40,6 +40,7 @@ export const createSeatQuotaSchema = z.object({
     academicYear: z.string().trim().min(4).max(20),
     quotaType: z.nativeEnum(QuotaType),
     totalSeats: z.coerce.number().int().min(1).max(2000),
+    bookingFee: z.coerce.number().min(0).nullable().optional(),
   }),
 });
 
@@ -70,6 +71,7 @@ export const updateSeatQuotaSchema = z.object({
   body: z.object({
     academicYear: z.string().trim().min(4).max(20).optional(),
     totalSeats: z.coerce.number().int().min(1).max(2000).optional(),
+    bookingFee: z.coerce.number().min(0).nullable().optional(),
   }),
 });
 

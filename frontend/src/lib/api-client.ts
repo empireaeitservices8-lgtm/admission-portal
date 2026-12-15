@@ -399,6 +399,8 @@ export interface CollegeCreatePayload {
   accreditation?: string;
   website?: string;
   isActive?: boolean;
+  admissionStartDate?: string | null;
+  admissionEndDate?: string | null;
   adminUserId?: string | null;
   departments?: Array<{ id?: string; name: string; code: string }>;
   courses?: CollegeCoursePayload[];
@@ -572,6 +574,7 @@ export interface CourseItem {
     availableSeats: number;
     heldSeats: number;
     bookedSeats: number;
+    bookingFee?: string | number | null;
   }>;
 }
 
@@ -584,6 +587,7 @@ export interface SeatQuotaItem {
   availableSeats: number;
   heldSeats: number;
   bookedSeats: number;
+  bookingFee?: string | number | null;
   course: {
     id: string;
     name: string;
@@ -662,6 +666,7 @@ export const academicsApi = {
     academicYear: string;
     quotaType: string;
     totalSeats: number;
+    bookingFee?: number | null;
   }) =>
     apiRequest<ApiResponse<SeatQuotaItem>>("/academics/seat-quotas", {
       method: "POST",
@@ -691,7 +696,7 @@ export const academicsApi = {
     }),
   updateSeatQuota: (
     id: string,
-    body: { academicYear?: string; totalSeats?: number }
+    body: { academicYear?: string; totalSeats?: number; bookingFee?: number | null }
   ) =>
     apiRequest<ApiResponse<SeatQuotaItem>>(`/academics/seat-quotas/${id}`, {
       method: "PATCH",
@@ -1083,13 +1088,13 @@ export interface ApplicationItem {
   bookingCode: string;
   bookingStatus: string;
   status:
-    | "DRAFT"
-    | "SUBMITTED"
-    | "UNDER_REVIEW"
-    | "APPROVED"
-    | "REJECTED"
-    | "ENROLLED"
-    | "WITHDRAWN";
+  | "DRAFT"
+  | "SUBMITTED"
+  | "UNDER_REVIEW"
+  | "APPROVED"
+  | "REJECTED"
+  | "ENROLLED"
+  | "WITHDRAWN";
   remarks: string | null;
   submittedAt: string;
   lastFollowUpAt: string | null;
@@ -1180,12 +1185,12 @@ export interface PaymentItem {
   amount: number;
   currency: string;
   status:
-    | "CREATED"
-    | "AUTHORIZED"
-    | "CAPTURED"
-    | "FAILED"
-    | "REFUNDED"
-    | "PARTIALLY_REFUNDED";
+  | "CREATED"
+  | "AUTHORIZED"
+  | "CAPTURED"
+  | "FAILED"
+  | "REFUNDED"
+  | "PARTIALLY_REFUNDED";
   razorpayOrderId: string;
   paidAt: string;
 }

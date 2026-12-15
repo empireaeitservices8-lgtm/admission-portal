@@ -25,21 +25,10 @@ export const registerStudentSchema = z.object({
         .toLowerCase()
         .optional()
         .or(z.literal("").transform(() => undefined)),
-      phone: studentPhoneRule.optional(),
-      password: passwordRules.optional(),
       state: z.string().trim().min(2).max(100).optional(),
       district: z.string().trim().min(2).max(100).optional(),
       preferredCourse: z.string().trim().min(2).max(150).optional(),
       termsAccepted: z.boolean().optional(),
-      dateOfBirth: z.string().datetime().optional(),
-      gender: z.string().trim().max(30).optional(),
-      category: z.string().trim().max(50).optional(),
-      guardianName: z.string().trim().max(150).optional(),
-      guardianPhone: z.string().trim().max(20).optional(),
-      address: z.string().trim().max(500).optional(),
-    })
-    .refine((data) => Boolean(data.phone || (data.email && data.password)), {
-      message: "Phone number (or email and password) is required",
     })
     .refine((data) => data.termsAccepted !== false, {
       message: "You must agree to the Terms and Privacy Policy",
@@ -166,25 +155,17 @@ export const updateProfileSchema = z.object({
 });
 
 export const studentOtpRequestSchema = z.object({
-  body: z
-    .object({
-      email: z.string().trim().email().toLowerCase().optional(),
-      phone: studentPhoneRule.optional(),
-    })
-    .refine((data) => Boolean(data.email || data.phone), {
-      message: "Either email or phone is required",
-    }),
+  body: z.object({
+    phone: studentPhoneRule,
+  }),
 });
 
 export const studentOtpVerifySchema = z.object({
-  body: z
-    .object({
-      email: z.string().trim().email().toLowerCase().optional(),
-      phone: studentPhoneRule.optional(),
-      otp: z.string().trim().regex(/^\d{6}$/, "OTP must be a 6-digit code"),
-    })
-    .refine((data) => Boolean(data.email || data.phone), {
-      message: "Either email or phone is required",
+  body: z.object({
+    phone: studentPhoneRule,
+    otp: z.string().trim().regex(/^[0-9]{4}$/, {
+      message: "OTP must be a 4-digit code",
     }),
+  }),
 });
 

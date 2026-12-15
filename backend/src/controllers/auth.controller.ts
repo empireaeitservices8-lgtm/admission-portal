@@ -4,8 +4,8 @@ import * as authService from "../services/auth.service";
 import { sendCreated, sendSuccess } from "../utils/apiResponse";
 
 export async function registerStudent(req: Request, res: Response): Promise<void> {
-  const result = await authService.registerStudent(req.body);
-  sendCreated(res, result, "Student registered successfully");
+  const result = await authService.registerStudent(req.registrationPhone!, req.body);
+  sendCreated(res, result, "Registration completed successfully");
 }
 
 export async function registerConsultancy(req: Request, res: Response): Promise<void> {
@@ -85,11 +85,16 @@ export async function updateMe(req: Request, res: Response): Promise<void> {
 
 export async function requestStudentOtp(req: Request, res: Response): Promise<void> {
   const result = await authService.requestStudentOtpLogin(req.body);
-  sendSuccess(res, result, result.message);
+  sendSuccess(res, result, "OTP sent successfully");
 }
 
 export async function verifyStudentOtp(req: Request, res: Response): Promise<void> {
   const result = await authService.verifyStudentOtpLogin(req.body);
-  sendSuccess(res, result, "Student OTP login successful");
+  res.status(200).json({
+    success: true,
+    message: result.message,
+    isRegister: result.isRegister,
+    data: result.data,
+  });
 }
 
