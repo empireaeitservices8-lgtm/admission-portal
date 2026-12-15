@@ -3,49 +3,6 @@ import { prisma } from "../config/database";
 import { revokeAllUserRefreshTokens } from "./token.service";
 import type { AuthenticatedUser } from "../types/auth.types";
 import { AppError } from "../utils/appError";
-import {
-  buildTextSearchTokens,
-  formatCourseDisplayName,
-  formatDisplayName,
-  formatStateDisplayName,
-  matchesNormalizedText,
-  normalizeCollegeName,
-  normalizeCourseName,
-  normalizeDegreeType,
-  normalizeDepartmentName,
-  normalizeDistrictName,
-  normalizeStateName,
-  normalizeText,
-} from "../utils/normalization.util";
-
-function buildCollegeIdentityKey(name: string, city: string, state: string): string {
-  return `${normalizeCollegeName(name)}::${normalizeDistrictName(city)}::${normalizeStateName(state)}`;
-}
-
-async function assertUniqueCollegeLocationName(
-  name: string,
-  city: string,
-  state: string,
-  excludeCollegeId?: string
-): Promise<void> {
-  const targetKey = buildCollegeIdentityKey(name, city, state);
-  const stateKey = normalizeStateName(state);
-  const candidates = await prisma.college.findMany({
-    where: {
-      ...(excludeCollegeId ? { NOT: { id: excludeCollegeId } } : {}),
-      ...(stateKey ? { state: { contains: stateKey } } : {}),
-    },
-    select: { id: true, name: true, city: true, state: true },
-  });
-
-  if (candidates.some((c) => buildCollegeIdentityKey(c.name, c.city, c.state) === targetKey)) {
-    throw new AppError(
-      `An equivalent college already exists in ${formatDisplayName(city)}, ${formatStateDisplayName(state)}`,
-      409,
-      "COLLEGE_ALREADY_EXISTS"
-    );
-  }
-}
 
 function generateCollegeCode(name: string, city: string, index: number): string {
   const prefix = name
@@ -77,7 +34,6 @@ export async function listColleges(
   const requireOpenWindow =
     query.admissionOpen === true || actor.role === UserRole.STUDENT;
 
-  const searchTokens = buildTextSearchTokens(query.search);
   const where: Prisma.CollegeWhereInput = {
     ...(query.isActive !== undefined ? { isActive: query.isActive } : {}),
     ...(requireOpenWindow
@@ -87,50 +43,20 @@ export async function listColleges(
           admissionEndDate: { gte: now },
         }
       : {}),
-    ...(searchTokens.length > 0
+    ...(query.search
       ? {
-          OR: searchTokens.flatMap((token) => [
-            { name: { contains: token } },
-            { code: { contains: token } },
-            { city: { contains: token } },
-            { district: { contains: token } },
-            { state: { contains: token } },
-            { affiliatedUniversity: { contains: token } },
-          ]),
+          OR: [
+            { name: { contains: query.search } },
+            { code: { contains: query.search } },
+            { city: { contains: query.search } },
+            { state: { contains: query.search } },
+          ],
         }
       : {}),
   };
 
   if (actor.role === UserRole.COLLEGE_ADMIN) {
     where.id = { in: actor.collegeIds };
-  }
-
-  if (query.search && normalizeText(query.search).length > 0) {
-    const candidates = await prisma.college.findMany({
-      where,
-      include: {
-        adminUser: {
-          select: { id: true, fullName: true, email: true },
-        },
-        _count: {
-          select: { courses: true, applications: true },
-        },
-      },
-      orderBy: { createdAt: "desc" },
-    });
-
-    const filtered = candidates.filter((c) =>
-      matchesNormalizedText(
-        [c.name, c.code, c.city, c.district, c.state, c.affiliatedUniversity],
-        query.search
-      )
-    );
-    const total = filtered.length;
-    const offset = (query.page - 1) * query.limit;
-    return {
-      items: filtered.slice(offset, offset + query.limit),
-      total,
-    };
   }
 
   const [items, total] = await Promise.all([
@@ -275,53 +201,16 @@ export async function createCollege(
     }
   }
 
-  const cleanName = normalizeText(input.name);
-  const cleanCity = formatDisplayName(input.city);
-  const cleanState = formatStateDisplayName(input.state);
-  const cleanCountry = formatDisplayName(input.country || "India") || "India";
-
-  await assertUniqueCollegeLocationName(cleanName, cleanCity, cleanState);
-
-  if (input.departments && input.departments.length > 0) {
-    const deptKeys = new Set<string>();
-    for (const d of input.departments) {
-      const dk = normalizeDepartmentName(d.name);
-      if (dk && deptKeys.has(dk)) {
-        throw new AppError(
-          `Duplicate department "${normalizeText(d.name)}" in request`,
-          409,
-          "DEPARTMENT_EXISTS"
-        );
-      }
-      if (dk) deptKeys.add(dk);
-    }
-  }
-
-  if (input.courses && input.courses.length > 0) {
-    const courseKeys = new Set<string>();
-    for (const c of input.courses) {
-      const ck = `${normalizeCourseName(c.name)}::${normalizeDegreeType(c.degreeType || "Undergraduate")}`;
-      if (courseKeys.has(ck)) {
-        throw new AppError(
-          `Duplicate course "${formatCourseDisplayName(c.name)}" in request`,
-          409,
-          "COURSE_EXISTS"
-        );
-      }
-      courseKeys.add(ck);
-    }
-  }
-
   const college = await prisma.$transaction(async (tx) => {
     const created = await tx.college.create({
       data: {
-        name: cleanName,
+        name: input.name,
         code,
-        city: cleanCity,
-        state: cleanState,
-        country: cleanCountry,
-        accreditation: normalizeText(input.accreditation) || null,
-        website: normalizeText(input.website) || null,
+        city: input.city,
+        state: input.state,
+        country: input.country || "India",
+        accreditation: input.accreditation || null,
+        website: input.website || null,
         isActive: input.isActive,
         adminUserId: input.adminUserId ?? null,
       },
@@ -341,7 +230,7 @@ export async function createCollege(
       await tx.department.createMany({
         data: input.departments.map((d) => ({
           collegeId: created.id,
-          name: normalizeText(d.name),
+          name: d.name.trim(),
           code: d.code.trim().toUpperCase(),
         })),
         skipDuplicates: true,
@@ -352,7 +241,7 @@ export async function createCollege(
       await tx.course.createMany({
         data: input.courses.map((c, idx) => ({
           collegeId: created.id,
-          name: formatCourseDisplayName(c.name),
+          name: c.name.trim(),
           code: (c.code?.trim() || generateCourseCode(c.name, idx)).toUpperCase(),
           degreeType: c.degreeType || "Undergraduate",
           durationYears: c.durationYears || 3,
@@ -426,28 +315,19 @@ export async function updateCollege(
     }
   }
 
-  const nextName = input.name !== undefined ? normalizeText(input.name) : existing.name;
-  const nextCity = input.city !== undefined ? formatDisplayName(input.city) : existing.city;
-  const nextState = input.state !== undefined ? formatStateDisplayName(input.state) : existing.state;
-  if (input.name !== undefined || input.city !== undefined || input.state !== undefined) {
-    await assertUniqueCollegeLocationName(nextName, nextCity, nextState, id);
-  }
-
   const updated = await prisma.$transaction(async (tx) => {
     const college = await tx.college.update({
       where: { id },
       data: {
-        ...(input.name !== undefined ? { name: nextName } : {}),
+        ...(input.name !== undefined ? { name: input.name } : {}),
         ...(input.code !== undefined ? { code: input.code.toUpperCase() } : {}),
-        ...(input.city !== undefined ? { city: nextCity } : {}),
-        ...(input.state !== undefined ? { state: nextState } : {}),
-        ...(input.country !== undefined
-          ? { country: formatDisplayName(input.country) || input.country }
-          : {}),
+        ...(input.city !== undefined ? { city: input.city } : {}),
+        ...(input.state !== undefined ? { state: input.state } : {}),
+        ...(input.country !== undefined ? { country: input.country } : {}),
         ...(input.accreditation !== undefined
-          ? { accreditation: normalizeText(input.accreditation) || null }
+          ? { accreditation: input.accreditation || null }
           : {}),
-        ...(input.website !== undefined ? { website: normalizeText(input.website) || null } : {}),
+        ...(input.website !== undefined ? { website: input.website || null } : {}),
         ...(input.isActive !== undefined ? { isActive: input.isActive } : {}),
         ...(input.adminUserId !== undefined
           ? { adminUserId: input.adminUserId || null }
@@ -495,7 +375,7 @@ export async function updateCollege(
         await tx.course.update({
           where: { id: c.id! },
           data: {
-            name: formatCourseDisplayName(c.name),
+            name: c.name.trim(),
             ...(c.code?.trim() ? { code: c.code.trim().toUpperCase() } : {}),
             degreeType: c.degreeType || "Undergraduate",
             durationYears: c.durationYears || 3,
@@ -507,32 +387,10 @@ export async function updateCollege(
         });
       }
       if (newCourses.length > 0) {
-        const dbExistingCourses = await tx.course.findMany({
-          where: { collegeId: id },
-          select: { name: true, degreeType: true },
-        });
-        const existingCourseKeys = new Set(
-          dbExistingCourses.map(
-            (ec) => `${normalizeCourseName(ec.name)}::${normalizeDegreeType(ec.degreeType)}`
-          )
-        );
-        const dedupedNewCourses = newCourses.filter((c) => {
-          const ck = `${normalizeCourseName(c.name)}::${normalizeDegreeType(c.degreeType || "Undergraduate")}`;
-          if (existingCourseKeys.has(ck)) {
-            throw new AppError(
-              `An equivalent course (${formatCourseDisplayName(c.name)}) already exists for this college`,
-              409,
-              "COURSE_EXISTS"
-            );
-          }
-          existingCourseKeys.add(ck);
-          return true;
-        });
-
         await tx.course.createMany({
-          data: dedupedNewCourses.map((c, idx) => ({
+          data: newCourses.map((c, idx) => ({
             collegeId: id,
-            name: formatCourseDisplayName(c.name),
+            name: c.name.trim(),
             code: (
               c.code?.trim() || generateCourseCode(c.name, existingCourses.length + idx)
             ).toUpperCase(),
@@ -611,44 +469,22 @@ export async function importColleges(
     }>;
   }>
 ) {
-  const existingColleges = await prisma.college.findMany({
-    select: { name: true, city: true, state: true },
-  });
-  const seenIdentityKeys = new Set(
-    existingColleges.map((c) => buildCollegeIdentityKey(c.name, c.city, c.state))
-  );
-
-  const normalized = rows
-    .map((row, idx) => {
-      const name = normalizeText(row.name);
-      const city = formatDisplayName(row.city);
-      const state = row.state?.trim() ? formatStateDisplayName(row.state) : "Not Specified";
-      return {
-        rowIndex: idx,
-        identityKey: buildCollegeIdentityKey(name, city, state),
-        name,
-        code: (row.code?.trim() || generateCollegeCode(row.name, row.city, idx)).toUpperCase(),
-        city,
-        state,
-        country: formatDisplayName(row.country || "India") || "India",
-        accreditation: normalizeText(row.accreditation) || null,
-        website: normalizeText(row.website) || null,
-        isActive: row.isActive ?? true,
-      };
-    })
-    .filter((item) => {
-      if (seenIdentityKeys.has(item.identityKey)) {
-        return false;
-      }
-      seenIdentityKeys.add(item.identityKey);
-      return true;
-    });
+  const normalized = rows.map((row, idx) => ({
+    name: row.name.trim(),
+    code: (row.code?.trim() || generateCollegeCode(row.name, row.city, idx)).toUpperCase(),
+    city: row.city.trim(),
+    state: row.state?.trim() || "Not Specified",
+    country: row.country?.trim() || "India",
+    accreditation: row.accreditation?.trim() || null,
+    website: row.website?.trim() || null,
+    isActive: row.isActive ?? true,
+  }));
 
   const BATCH_SIZE = 500;
   let insertedCount = 0;
 
   for (let i = 0; i < normalized.length; i += BATCH_SIZE) {
-    const batch = normalized.slice(i, i + BATCH_SIZE).map(({ rowIndex: _ri, identityKey: _ik, ...dbFields }) => dbFields);
+    const batch = normalized.slice(i, i + BATCH_SIZE);
     const result = await prisma.college.createMany({
       data: batch,
       skipDuplicates: true,
@@ -657,9 +493,7 @@ export async function importColleges(
   }
 
   let coursesInserted = 0;
-  const rowsWithCourses = normalized.filter(
-    (item) => rows[item.rowIndex]?.courses && rows[item.rowIndex]!.courses!.length > 0
-  );
+  const rowsWithCourses = rows.filter((r) => r.courses && r.courses.length > 0);
   if (rowsWithCourses.length > 0) {
     const codes = normalized.map((n) => n.code);
     const dbColleges = await prisma.college.findMany({
@@ -669,23 +503,16 @@ export async function importColleges(
     const collegeIdByCode = new Map(dbColleges.map((c) => [c.code, c.id]));
 
     const courseBatch: Prisma.CourseCreateManyInput[] = [];
-    rowsWithCourses.forEach((item) => {
-      const row = rows[item.rowIndex];
-      const collegeId = collegeIdByCode.get(item.code);
-      if (!collegeId || !row?.courses) return;
+    rows.forEach((row, idx) => {
+      const code = normalized[idx]?.code;
+      const collegeId = code ? collegeIdByCode.get(code) : undefined;
+      if (!collegeId || !row.courses) return;
 
-      const perCollegeCourseKeys = new Set<string>();
       row.courses.forEach((c, cIdx) => {
         const degreeType = inferDegreeType(c.name);
-        const displayCourseName = (formatCourseDisplayName(c.name) || normalizeText(c.name)).slice(0, 200);
-        const dedupeKey = `${normalizeCourseName(displayCourseName)}::${normalizeDegreeType(degreeType)}`;
-        if (perCollegeCourseKeys.has(dedupeKey)) {
-          return;
-        }
-        perCollegeCourseKeys.add(dedupeKey);
         courseBatch.push({
           collegeId,
-          name: displayCourseName,
+          name: c.name.trim().slice(0, 200),
           code: generateCourseCode(c.name, cIdx),
           degreeType,
           durationYears: inferDurationYears(c.duration, degreeType),
@@ -721,9 +548,9 @@ export async function importColleges(
   });
 
   return {
-    totalSubmitted: rows.length,
+    totalSubmitted: normalized.length,
     insertedCount,
-    skippedCount: rows.length - insertedCount,
+    skippedCount: normalized.length - insertedCount,
     coursesInserted,
   };
 }
@@ -806,27 +633,17 @@ export async function updateMyCollege(
     throw new AppError("No college linked to this account", 404, "COLLEGE_NOT_FOUND");
   }
 
-  if (input.name !== undefined || input.city !== undefined || input.state !== undefined) {
-    const current = await prisma.college.findUniqueOrThrow({ where: { id: collegeId } });
-    const nextName = input.name !== undefined ? normalizeText(input.name) : current.name;
-    const nextCity = input.city !== undefined ? formatDisplayName(input.city) : current.city;
-    const nextState = input.state !== undefined ? formatStateDisplayName(input.state) : current.state;
-    await assertUniqueCollegeLocationName(nextName, nextCity, nextState, collegeId);
-  }
-
   const updated = await prisma.college.update({
     where: { id: collegeId },
     data: {
-      ...(input.name !== undefined ? { name: normalizeText(input.name) } : {}),
-      ...(input.city !== undefined ? { city: formatDisplayName(input.city) } : {}),
-      ...(input.state !== undefined ? { state: formatStateDisplayName(input.state) } : {}),
-      ...(input.country !== undefined
-        ? { country: formatDisplayName(input.country) || input.country }
-        : {}),
+      ...(input.name !== undefined ? { name: input.name } : {}),
+      ...(input.city !== undefined ? { city: input.city } : {}),
+      ...(input.state !== undefined ? { state: input.state } : {}),
+      ...(input.country !== undefined ? { country: input.country } : {}),
       ...(input.accreditation !== undefined
-        ? { accreditation: normalizeText(input.accreditation) || null }
+        ? { accreditation: input.accreditation || null }
         : {}),
-      ...(input.website !== undefined ? { website: normalizeText(input.website) || null } : {}),
+      ...(input.website !== undefined ? { website: input.website || null } : {}),
       ...(input.admissionStartDate !== undefined
         ? {
             admissionStartDate: input.admissionStartDate
@@ -974,36 +791,21 @@ export async function searchCollegeCatalog(query: {
   search?: string;
   limit: number;
 }) {
-  const tokens = buildTextSearchTokens(query.search);
-  const where: Prisma.CollegeCatalogWhereInput =
-    tokens.length > 0
-      ? {
-          OR: tokens.flatMap((token) => [
-            { name: { contains: token } },
-            { code: { contains: token } },
-            { city: { contains: token } },
-            { state: { contains: token } },
-          ]),
-        }
-      : {};
+  const where: Prisma.CollegeCatalogWhereInput = query.search
+    ? {
+        OR: [
+          { name: { contains: query.search } },
+          { code: { contains: query.search } },
+          { city: { contains: query.search } },
+          { state: { contains: query.search } },
+        ],
+      }
+    : {};
 
-  if (!query.search) {
-    return prisma.collegeCatalog.findMany({
-      where,
-      take: query.limit,
-      orderBy: { name: "asc" },
-    });
-  }
-
-  const candidates = await prisma.collegeCatalog.findMany({
+  return prisma.collegeCatalog.findMany({
     where,
+    take: query.limit,
     orderBy: { name: "asc" },
   });
-
-  return candidates
-    .filter((item) =>
-      matchesNormalizedText([item.name, item.code, item.city, item.state], query.search)
-    )
-    .slice(0, query.limit);
 }
 

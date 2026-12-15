@@ -2,17 +2,6 @@ import { Prisma, QuotaType, UserRole } from "@prisma/client";
 import { prisma } from "../config/database";
 import type { AuthenticatedUser } from "../types/auth.types";
 import { AppError } from "../utils/appError";
-import {
-  buildCoursePreFilterTokens,
-  buildTextSearchTokens,
-  formatCourseDisplayName,
-  matchesCourseQuery,
-  matchesNormalizedText,
-  normalizeCourseName,
-  normalizeDegreeType,
-  normalizeDepartmentName,
-  normalizeText,
-} from "../utils/normalization.util";
 
 export async function getAcademicsOverview(actor: AuthenticatedUser) {
   const collegeScope: Prisma.CollegeWhereInput =
@@ -50,39 +39,21 @@ export async function listDepartments(
   actor: AuthenticatedUser,
   query: { search?: string; collegeId?: string; page: number; limit: number }
 ) {
-  const deptTokens = buildTextSearchTokens(query.search);
   const where: Prisma.DepartmentWhereInput = {
     ...(query.collegeId ? { collegeId: query.collegeId } : {}),
     ...(actor.role === UserRole.COLLEGE_ADMIN
       ? { collegeId: { in: actor.collegeIds } }
       : {}),
-    ...(deptTokens.length > 0
+    ...(query.search
       ? {
-          OR: deptTokens.flatMap((token) => [
-            { name: { contains: token } },
-            { code: { contains: token } },
-            { college: { name: { contains: token } } },
-          ]),
+          OR: [
+            { name: { contains: query.search } },
+            { code: { contains: query.search } },
+            { college: { name: { contains: query.search } } },
+          ],
         }
       : {}),
   };
-
-  if (query.search && normalizeText(query.search).length > 0) {
-    const candidates = await prisma.department.findMany({
-      where,
-      include: {
-        college: { select: { id: true, name: true, code: true } },
-        _count: { select: { courses: true } },
-      },
-      orderBy: { createdAt: "desc" },
-    });
-    const filtered = candidates.filter((d) =>
-      matchesNormalizedText([d.name, d.code, d.college.name], query.search)
-    );
-    const total = filtered.length;
-    const offset = (query.page - 1) * query.limit;
-    return { items: filtered.slice(offset, offset + query.limit), total };
-  }
 
   const [items, total] = await Promise.all([
     prisma.department.findMany({
@@ -127,30 +98,12 @@ export async function createDepartment(
     throw new AppError("You can only manage your assigned college", 403, "FORBIDDEN");
   }
 
-  const cleanName = normalizeText(input.name);
-  const code = (input.code?.trim() || generateDepartmentCode(cleanName)).toUpperCase();
-  const targetDeptKey = normalizeDepartmentName(cleanName);
-
-  const existingDepts = await prisma.department.findMany({
-    where: { collegeId: input.collegeId },
-    select: { id: true, name: true, code: true },
-  });
-  if (
-    existingDepts.some(
-      (d) => normalizeDepartmentName(d.name) === targetDeptKey || d.code.toUpperCase() === code
-    )
-  ) {
-    throw new AppError(
-      "An equivalent department already exists in this college",
-      409,
-      "DEPARTMENT_EXISTS"
-    );
-  }
+  const code = (input.code?.trim() || generateDepartmentCode(input.name)).toUpperCase();
 
   return prisma.department.create({
     data: {
       collegeId: input.collegeId,
-      name: cleanName,
+      name: input.name,
       code,
     },
     include: {
@@ -167,13 +120,6 @@ export async function listCourses(
   const isManager =
     actor.role === UserRole.SUPER_ADMIN || actor.role === UserRole.COLLEGE_ADMIN;
 
-  const courseSearchTokens = [
-    ...new Set([
-      ...buildCoursePreFilterTokens(query.search),
-      ...buildTextSearchTokens(query.search),
-    ]),
-  ];
-
   const where: Prisma.CourseWhereInput = {
     ...(query.collegeId ? { collegeId: query.collegeId } : {}),
     ...(actor.role === UserRole.COLLEGE_ADMIN
@@ -189,49 +135,17 @@ export async function listCourses(
           },
         }
       : {}),
-    ...(courseSearchTokens.length > 0
+    ...(query.search
       ? {
-          OR: courseSearchTokens.flatMap((token) => [
-            { name: { contains: token } },
-            { code: { contains: token } },
-            { degreeType: { contains: token } },
-            { college: { name: { contains: token } } },
-          ]),
+          OR: [
+            { name: { contains: query.search } },
+            { code: { contains: query.search } },
+            { degreeType: { contains: query.search } },
+            { college: { name: { contains: query.search } } },
+          ],
         }
       : {}),
   };
-
-  if (query.search && normalizeText(query.search).length > 0) {
-    const candidates = await prisma.course.findMany({
-      where,
-      include: {
-        college: { select: { id: true, name: true, code: true } },
-        department: { select: { id: true, name: true, code: true } },
-        seatQuotas: {
-          select: {
-            id: true,
-            academicYear: true,
-            quotaType: true,
-            totalSeats: true,
-            availableSeats: true,
-            heldSeats: true,
-            bookedSeats: true,
-          },
-        },
-        _count: { select: { seatQuotas: true, applications: true } },
-      },
-      orderBy: { createdAt: "desc" },
-    });
-
-    const filtered = candidates.filter(
-      (c) =>
-        matchesCourseQuery(c.name, c.code, query.search) ||
-        matchesNormalizedText([c.degreeType, c.college.name], query.search)
-    );
-    const total = filtered.length;
-    const offset = (query.page - 1) * query.limit;
-    return { items: filtered.slice(offset, offset + query.limit), total };
-  }
 
   const [items, total] = await Promise.all([
     prisma.course.findMany({
@@ -299,37 +213,15 @@ export async function createCourse(
     throw new AppError("You can only manage your assigned college", 403, "FORBIDDEN");
   }
 
-  const displayCourseName = formatCourseDisplayName(input.name) || normalizeText(input.name);
-  const code = (input.code?.trim() || generateCourseCode(displayCourseName)).toUpperCase();
-  const targetCourseKey = normalizeCourseName(displayCourseName);
-  const targetDegreeKey = normalizeDegreeType(input.degreeType);
-
-  const existingCourses = await prisma.course.findMany({
-    where: { collegeId: input.collegeId },
-    select: { id: true, name: true, code: true, degreeType: true },
-  });
-
-  const duplicate = existingCourses.find(
-    (c) =>
-      c.code.toUpperCase() === code ||
-      (normalizeCourseName(c.name) === targetCourseKey &&
-        normalizeDegreeType(c.degreeType) === targetDegreeKey)
-  );
-  if (duplicate) {
-    throw new AppError(
-      `An equivalent course (${displayCourseName}) already exists for this college`,
-      409,
-      "COURSE_EXISTS"
-    );
-  }
+  const code = (input.code?.trim() || generateCourseCode(input.name)).toUpperCase();
 
   return prisma.course.create({
     data: {
       collegeId: input.collegeId,
       departmentId: input.departmentId ?? null,
-      name: displayCourseName,
+      name: input.name,
       code,
-      degreeType: normalizeText(input.degreeType),
+      degreeType: input.degreeType,
       durationYears: input.durationYears,
       intakeCapacity: input.intakeCapacity,
       tuitionFee: input.tuitionFee,
@@ -353,55 +245,22 @@ export async function listSeatQuotas(
     limit: number;
   }
 ) {
-  const quotaSearchTokens = [
-    ...new Set([
-      ...buildCoursePreFilterTokens(query.search),
-      ...buildTextSearchTokens(query.search),
-    ]),
-  ];
-
   const where: Prisma.SeatQuotaWhereInput = {
     ...(query.academicYear ? { academicYear: query.academicYear } : {}),
     ...(query.quotaType ? { quotaType: query.quotaType } : {}),
     ...(actor.role === UserRole.COLLEGE_ADMIN
       ? { course: { collegeId: { in: actor.collegeIds } } }
       : {}),
-    ...(quotaSearchTokens.length > 0
+    ...(query.search
       ? {
-          OR: quotaSearchTokens.flatMap((token) => [
-            { academicYear: { contains: token } },
-            { course: { name: { contains: token } } },
-            { course: { code: { contains: token } } },
-            { course: { college: { name: { contains: token } } } },
-          ]),
+          OR: [
+            { academicYear: { contains: query.search } },
+            { course: { name: { contains: query.search } } },
+            { course: { college: { name: { contains: query.search } } } },
+          ],
         }
       : {}),
   };
-
-  if (query.search && normalizeText(query.search).length > 0) {
-    const candidates = await prisma.seatQuota.findMany({
-      where,
-      include: {
-        course: {
-          select: {
-            id: true,
-            name: true,
-            code: true,
-            college: { select: { id: true, name: true, code: true } },
-          },
-        },
-      },
-      orderBy: [{ academicYear: "desc" }, { createdAt: "desc" }],
-    });
-    const filtered = candidates.filter(
-      (q) =>
-        matchesCourseQuery(q.course.name, q.course.code, query.search) ||
-        matchesNormalizedText([q.academicYear, q.course.college.name], query.search)
-    );
-    const total = filtered.length;
-    const offset = (query.page - 1) * query.limit;
-    return { items: filtered.slice(offset, offset + query.limit), total };
-  }
 
   const [items, total] = await Promise.all([
     prisma.seatQuota.findMany({
@@ -486,35 +345,11 @@ export async function updateDepartment(
     throw new AppError("You can only manage your assigned college", 403, "FORBIDDEN");
   }
 
-  const nextDeptName = input.name !== undefined ? normalizeText(input.name) : existing.name;
-  const nextDeptCode = input.code !== undefined ? input.code.trim().toUpperCase() : existing.code;
-
-  if (input.name !== undefined || input.code !== undefined) {
-    const siblingDepts = await prisma.department.findMany({
-      where: { collegeId: existing.collegeId, NOT: { id } },
-      select: { name: true, code: true },
-    });
-    const targetDeptKey = normalizeDepartmentName(nextDeptName);
-    if (
-      siblingDepts.some(
-        (d) =>
-          normalizeDepartmentName(d.name) === targetDeptKey ||
-          d.code.toUpperCase() === nextDeptCode
-      )
-    ) {
-      throw new AppError(
-        "An equivalent department already exists in this college",
-        409,
-        "DEPARTMENT_EXISTS"
-      );
-    }
-  }
-
   return prisma.department.update({
     where: { id },
     data: {
-      ...(input.name !== undefined ? { name: nextDeptName } : {}),
-      ...(input.code !== undefined ? { code: nextDeptCode } : {}),
+      ...(input.name !== undefined ? { name: input.name } : {}),
+      ...(input.code !== undefined ? { code: input.code.toUpperCase() } : {}),
     },
     include: {
       college: { select: { id: true, name: true, code: true } },
@@ -548,43 +383,12 @@ export async function updateCourse(
     throw new AppError("You can only manage your assigned college", 403, "FORBIDDEN");
   }
 
-  const nextCourseName =
-    input.name !== undefined
-      ? formatCourseDisplayName(input.name) || normalizeText(input.name)
-      : existing.name;
-  const nextCourseCode = input.code !== undefined ? input.code.trim().toUpperCase() : existing.code;
-  const nextDegreeType =
-    input.degreeType !== undefined ? normalizeText(input.degreeType) : existing.degreeType;
-
-  if (input.name !== undefined || input.code !== undefined || input.degreeType !== undefined) {
-    const siblingCourses = await prisma.course.findMany({
-      where: { collegeId: existing.collegeId, NOT: { id } },
-      select: { name: true, code: true, degreeType: true },
-    });
-    const targetCourseKey = normalizeCourseName(nextCourseName);
-    const targetDegreeKey = normalizeDegreeType(nextDegreeType);
-    if (
-      siblingCourses.some(
-        (c) =>
-          c.code.toUpperCase() === nextCourseCode ||
-          (normalizeCourseName(c.name) === targetCourseKey &&
-            normalizeDegreeType(c.degreeType) === targetDegreeKey)
-      )
-    ) {
-      throw new AppError(
-        `An equivalent course (${nextCourseName}) already exists for this college`,
-        409,
-        "COURSE_EXISTS"
-      );
-    }
-  }
-
   return prisma.course.update({
     where: { id },
     data: {
-      ...(input.name !== undefined ? { name: nextCourseName } : {}),
-      ...(input.code !== undefined ? { code: nextCourseCode } : {}),
-      ...(input.degreeType !== undefined ? { degreeType: nextDegreeType } : {}),
+      ...(input.name !== undefined ? { name: input.name } : {}),
+      ...(input.code !== undefined ? { code: input.code.toUpperCase() } : {}),
+      ...(input.degreeType !== undefined ? { degreeType: input.degreeType } : {}),
       ...(input.durationYears !== undefined
         ? { durationYears: input.durationYears }
         : {}),
