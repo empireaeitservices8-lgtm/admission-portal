@@ -2,6 +2,11 @@ import { BookingStatus, PaymentStatus, Prisma, SeatHoldStatus } from "@prisma/cl
 import { prisma } from "../config/database";
 import type { AuthenticatedUser } from "../types/auth.types";
 import { AppError } from "../utils/appError";
+import {
+  buildTextSearchTokens,
+  matchesNormalizedText,
+  normalizeText,
+} from "../utils/normalization.util";
 
 export async function getSuperAdminReport(query: {
   search?: string;
@@ -9,18 +14,50 @@ export async function getSuperAdminReport(query: {
   page: number;
   limit: number;
 }) {
+  const tokens = buildTextSearchTokens(query.search);
   const collegeWhere: Prisma.CollegeWhereInput = {
     ...(query.isActive !== undefined ? { isActive: query.isActive } : {}),
-    ...(query.search
+    ...(tokens.length > 0
       ? {
-          OR: [
-            { name: { contains: query.search } },
-            { code: { contains: query.search } },
-            { city: { contains: query.search } },
-            { state: { contains: query.search } },
-          ],
+          OR: tokens.flatMap((token) => [
+            { name: { contains: token } },
+            { code: { contains: token } },
+            { city: { contains: token } },
+            { district: { contains: token } },
+            { state: { contains: token } },
+          ]),
         }
       : {}),
+  };
+
+  const hasNormalizedSearch = Boolean(query.search && normalizeText(query.search).length > 0);
+  const collegeSelect = {
+    id: true,
+    name: true,
+    code: true,
+    city: true,
+    district: true,
+    state: true,
+    isActive: true,
+    _count: {
+      select: {
+        courses: true,
+        applications: true,
+      },
+    },
+    courses: {
+      select: {
+        intakeCapacity: true,
+        seatQuotas: {
+          select: {
+            totalSeats: true,
+            availableSeats: true,
+            heldSeats: true,
+            bookedSeats: true,
+          },
+        },
+      },
+    },
   };
 
   const [
@@ -33,8 +70,8 @@ export async function getSuperAdminReport(query: {
     confirmedBookings,
     seatAgg,
     paymentAgg,
-    filteredTotal,
-    pageColleges,
+    rawFilteredTotal,
+    rawPageColleges,
   ] = await Promise.all([
     prisma.college.count(),
     prisma.college.count({ where: { isActive: true } }),
@@ -57,41 +94,31 @@ export async function getSuperAdminReport(query: {
       },
       _sum: { amount: true },
     }),
-    prisma.college.count({ where: collegeWhere }),
-    prisma.college.findMany({
-      where: collegeWhere,
-      skip: (query.page - 1) * query.limit,
-      take: query.limit,
-      orderBy: [{ name: "asc" }],
-      select: {
-        id: true,
-        name: true,
-        code: true,
-        city: true,
-        state: true,
-        isActive: true,
-        _count: {
-          select: {
-            courses: true,
-            applications: true,
-          },
-        },
-        courses: {
-          select: {
-            intakeCapacity: true,
-            seatQuotas: {
-              select: {
-                totalSeats: true,
-                availableSeats: true,
-                heldSeats: true,
-                bookedSeats: true,
-              },
-            },
-          },
-        },
-      },
-    }),
+    hasNormalizedSearch ? Promise.resolve(0) : prisma.college.count({ where: collegeWhere }),
+    hasNormalizedSearch
+      ? prisma.college.findMany({
+          where: collegeWhere,
+          orderBy: [{ name: "asc" }],
+          select: collegeSelect,
+        })
+      : prisma.college.findMany({
+          where: collegeWhere,
+          skip: (query.page - 1) * query.limit,
+          take: query.limit,
+          orderBy: [{ name: "asc" }],
+          select: collegeSelect,
+        }),
   ]);
+
+  const matchedColleges = hasNormalizedSearch
+    ? rawPageColleges.filter((c) =>
+        matchesNormalizedText([c.name, c.code, c.city, c.district, c.state], query.search)
+      )
+    : rawPageColleges;
+  const filteredTotal = hasNormalizedSearch ? matchedColleges.length : rawFilteredTotal;
+  const pageColleges = hasNormalizedSearch
+    ? matchedColleges.slice((query.page - 1) * query.limit, query.page * query.limit)
+    : matchedColleges;
 
   const totalSeats = seatAgg._sum.totalSeats ?? 0;
   const availableSeats = seatAgg._sum.availableSeats ?? 0;

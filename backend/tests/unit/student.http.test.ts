@@ -169,7 +169,25 @@ describe("Mounted /api/v1/student Express HTTP Integration (Mocked DB)", () => {
     mockPrismaDelegate("course", {
       findFirst: async () => ({ id: "crs-1", name: "B.Sc. Nursing" }),
     });
-    mockPrismaDelegate("college", { count: async () => 2 });
+    mockPrismaDelegate("college", {
+      count: async () => 2,
+      findMany: async () => [
+        {
+          id: "col-1",
+          state: "Kerala",
+          district: "Ernakulam",
+          city: "Kochi",
+          courses: [{ name: "B.Sc. Nursing", code: "BSCN" }],
+        },
+        {
+          id: "col-2",
+          state: "kerala",
+          district: "ernakulam",
+          city: "Aluva",
+          courses: [{ name: "Bachelor of Science in Nursing", code: "BSN01" }],
+        },
+      ],
+    });
     mockPrismaDelegate("notification", { count: async () => 3 });
 
     const dashRes = await httpJson("/student/dashboard", { token });
@@ -177,6 +195,15 @@ describe("Mounted /api/v1/student Express HTTP Integration (Mocked DB)", () => {
     assert.equal(dashRes.json.success, true);
     assert.equal((dashRes.json.data?.student as { initials: string }).initials, "AS");
     assert.equal(dashRes.json.data?.unreadNotificationCount, 3);
+    const cards = dashRes.json.data?.cards as {
+      admissionStarted: { collegeCount: number };
+      preferredCourse: { title: string; subtitle: string; collegeCount: number };
+      nriSeats: { collegeCount: number };
+    };
+    assert.deepEqual(Object.keys(cards), ["admissionStarted", "preferredCourse", "nriSeats"]);
+    assert.equal(cards.preferredCourse.title, "BSc Nursing");
+    assert.equal(cards.preferredCourse.subtitle, "Colleges near you");
+    assert.equal(cards.preferredCourse.collegeCount, 2);
 
     const authMeRes = await httpJson("/auth/me", { token });
     assert.equal(authMeRes.status, 200);
@@ -593,5 +620,36 @@ describe("Mounted /api/v1/student Express HTTP Integration (Mocked DB)", () => {
     );
     const pdfBytes = Buffer.from(await pdfRes.arrayBuffer());
     assert.equal(pdfBytes.subarray(0, 5).toString("utf8"), "%PDF-");
+  });
+
+  it("returns normalized unique states via GET /api/v1/student/states and filters districts by lowercase stateId", async () => {
+    const token = mockAuthenticatedStudentUser();
+
+    mockPrismaDelegate("college", {
+      findMany: async (args: { where?: { state?: { contains?: string } } }) => {
+        if (args.where?.state?.contains === "kerala") {
+          return [
+            { state: "kerala", district: "Ernakulam", city: "Kochi" },
+            { state: "Kerala", district: "ERNAKULAM ", city: "Kochi" },
+          ];
+        }
+        return [
+          { state: "kerala" },
+          { state: "Kerala" },
+          { state: "KERALA" },
+          { state: "   " },
+        ];
+      },
+    });
+
+    const statesRes = await httpJson("/student/states", { token });
+    assert.equal(statesRes.status, 200);
+    assert.deepEqual(statesRes.json.data, [{ id: "kerala", name: "Kerala" }]);
+
+    const districtsRes = await httpJson("/student/districts?state=kerala", { token });
+    assert.equal(districtsRes.status, 200);
+    assert.deepEqual(districtsRes.json.data, [
+      { id: "ernakulam", name: "Ernakulam", state: "Kerala" },
+    ]);
   });
 });

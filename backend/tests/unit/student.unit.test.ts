@@ -153,38 +153,153 @@ describe("Student Backend - Validators & Geographic Helpers", () => {
 });
 
 describe("Student Backend - Dashboard & College Discovery", () => {
-  it("returns dynamic preferred course counts without hardcoding B.Sc. Nursing", async () => {
+  it("always returns permanent BSc Nursing second card regardless of preferredCourse and preserves student preferredCourse", async () => {
+    for (const pref of ["Engineering", "BCA", "MBA", "BSc Nursing"]) {
+      mockPrismaDelegate("student", {
+        findUnique: async () =>
+          createMockStudentRecord({ preferredCourse: pref, state: "Kerala", district: "Ernakulam" }),
+      });
+      mockPrismaDelegate("seatHold", {
+        findMany: async () => [],
+      });
+      mockPrismaDelegate("course", {
+        findFirst: async () => ({ id: `crs-${pref}`, name: pref }),
+      });
+
+      const capturedFindWheres: Array<Record<string, unknown>> = [];
+      let callIndex = 0;
+      mockPrismaDelegate("college", {
+        count: async () => {
+          callIndex += 1;
+          if (callIndex === 1) return 4; // admissionStarted
+          return 1; // nriSeats
+        },
+        findMany: async (args: { where: Record<string, unknown> }) => {
+          capturedFindWheres.push(args.where);
+          return [
+            {
+              id: "col-1",
+              state: "Kerala",
+              district: "Ernakulam",
+              city: "Kochi",
+              courses: [
+                { name: "B.Sc. Nursing", code: "BSCN" },
+                { name: "BSc-Nursing", code: "BSCN2" }, // duplicate within same college -> counted once
+              ],
+            },
+            {
+              id: "col-2",
+              state: " kerala ",
+              district: "ERNAKULAM",
+              city: "Aluva",
+              courses: [{ name: "Bachelor of Science in Nursing", code: "BSN1" }],
+            },
+            {
+              id: "col-3-excluded",
+              state: "Kerala",
+              district: "Ernakulam",
+              city: "Kochi",
+              courses: [
+                { name: "MSc Nursing", code: "MSCN" },
+                { name: "Post Basic BSc Nursing", code: "PBBSCN" },
+                { name: "GNM", code: "GNM" },
+                { name: "Diploma in Nursing", code: "DNUR" },
+              ],
+            },
+          ];
+        },
+      });
+      mockPrismaDelegate("notification", {
+        count: async () => 3,
+      });
+
+      const dashboard = await studentDashboardService.getStudentDashboard("user-1", {});
+      assert.equal(dashboard.student.initials, "AS");
+      assert.equal(dashboard.preferredCourse?.name, pref);
+      assert.deepEqual(Object.keys(dashboard.cards), [
+        "admissionStarted",
+        "preferredCourse",
+        "nriSeats",
+      ]);
+      assert.equal(dashboard.cards.admissionStarted.collegeCount, 4);
+      assert.equal(dashboard.cards.preferredCourse.title, "BSc Nursing");
+      assert.equal(dashboard.cards.preferredCourse.subtitle, "Colleges near you");
+      assert.equal(dashboard.cards.preferredCourse.courseName, "BSc Nursing");
+      assert.equal(dashboard.cards.preferredCourse.collegeCount, 2);
+      assert.equal(dashboard.cards.nriSeats.collegeCount, 1);
+      assert.equal(dashboard.unreadNotificationCount, 3);
+
+      const bscWhere = capturedFindWheres[0]?.courses as {
+        some: { OR: Array<{ name?: { contains: string }; code?: { contains: string } }> };
+      };
+      const patterns = bscWhere.some.OR.map((item) => item.name?.contains ?? item.code?.contains);
+      assert.ok(patterns.includes("nursing"));
+    }
+  });
+
+  it("updates BSc Nursing card count when location changes, returns 0 when none exist, and matches equivalent course names in college listing", async () => {
     mockPrismaDelegate("student", {
       findUnique: async () =>
-        createMockStudentRecord({ preferredCourse: "B.Tech", state: "Kerala", district: "Ernakulam" }),
+        createMockStudentRecord({ preferredCourse: "MBA", state: "Kerala", district: "Ernakulam" }),
     });
-    mockPrismaDelegate("seatHold", {
-      findMany: async () => [],
-    });
-    mockPrismaDelegate("course", {
-      findFirst: async () => ({ id: "crs-btech", name: "B.Tech Computer Science" }),
-    });
+    mockPrismaDelegate("seatHold", { findMany: async () => [] });
+    mockPrismaDelegate("course", { findFirst: async () => ({ id: "crs-mba", name: "MBA" }) });
+    mockPrismaDelegate("notification", { count: async () => 0 });
 
-    let callIndex = 0;
+    const seenStates: Array<unknown> = [];
     mockPrismaDelegate("college", {
-      count: async () => {
-        callIndex += 1;
-        if (callIndex === 1) return 4; // admissionStarted
-        if (callIndex === 2) return 2; // preferredCourse
-        return 1; // nriSeats
+      count: async (args: { where: { state?: unknown } }) => {
+        seenStates.push(args.where.state);
+        return 0;
+      },
+      findMany: async (args: { where: { state?: unknown } }) => {
+        seenStates.push(args.where.state);
+        return [];
       },
     });
-    mockPrismaDelegate("notification", {
-      count: async () => 3,
+
+    const dashOtherLocation = await studentDashboardService.getStudentDashboard("user-1", {
+      state: "Karnataka",
+      district: "Bengaluru",
+    });
+    assert.deepEqual(dashOtherLocation.location, { state: "Karnataka", district: "Bengaluru" });
+    assert.equal(dashOtherLocation.cards.preferredCourse.title, "BSc Nursing");
+    assert.equal(dashOtherLocation.cards.preferredCourse.collegeCount, 0);
+    assert.ok(
+      seenStates.some(
+        (item) =>
+          typeof item === "object" &&
+          item !== null &&
+          "contains" in item &&
+          (item as { contains: string }).contains === "karnataka"
+      )
+    );
+
+    // Verify GET /student/colleges?courseName=BSc Nursing filters all equivalent BSc Nursing variants
+    mockPrismaDelegate("savedCollege", { findMany: async () => [] });
+    let capturedCollegeWhere: Record<string, unknown> | undefined;
+    mockPrismaDelegate("college", {
+      count: async () => 0,
+      findMany: async (args: { where: Record<string, unknown> }) => {
+        capturedCollegeWhere = args.where;
+        return [];
+      },
     });
 
-    const dashboard = await studentDashboardService.getStudentDashboard("user-1", {});
-    assert.equal(dashboard.student.initials, "AS");
-    assert.equal(dashboard.preferredCourse?.name, "B.Tech Computer Science");
-    assert.equal(dashboard.cards.admissionStarted.collegeCount, 4);
-    assert.equal(dashboard.cards.preferredCourse.collegeCount, 2);
-    assert.equal(dashboard.cards.nriSeats.collegeCount, 1);
-    assert.equal(dashboard.unreadNotificationCount, 3);
+    await studentCollegeService.listStudentColleges("user-1", {
+      courseName: "BSc Nursing",
+      state: "kerala",
+      district: "ernakulam",
+      page: 1,
+      limit: 10,
+    });
+    const cFilter = (
+      capturedCollegeWhere?.courses as {
+        some: { OR: Array<{ name?: { contains: string }; code?: { contains: string } }> };
+      }
+    ).some.OR;
+    const listPatterns = cFilter.map((entry) => entry.name?.contains ?? entry.code?.contains);
+    assert.ok(listPatterns.includes("nursing"));
   });
 
   it("filters colleges by availability and excludes CONSULTANCY quota from seat categories", async () => {
@@ -329,6 +444,124 @@ describe("Student Backend - Dashboard & College Discovery", () => {
     assert.equal(details.contact.officialPhone, "+91-484-2222222");
     assert.equal(details.selectedCourse?.description, "4-year undergraduate nursing program.");
     assert.equal(details.studentContext.isSaved, true);
+  });
+
+  it("deduplicates states and districts case-insensitively with lowercase IDs, formatted names, and sorted output", async () => {
+    mockPrismaDelegate("college", {
+      findMany: async () => [
+        { state: "tamil   nadu" },
+        { state: "kerala" },
+        { state: "Kerala" },
+        { state: "KERALA" },
+        { state: " Kerala" },
+        { state: "kerala " },
+        { state: "JAMMU AND KASHMIR" },
+        { state: "TAMIL NADU" },
+        { state: "" },
+        { state: "   " },
+        { state: null as unknown as string },
+      ],
+    });
+
+    const states = await studentDashboardService.getAvailableStates();
+    assert.deepEqual(states, [
+      { id: "jammu and kashmir", name: "Jammu and Kashmir" },
+      { id: "kerala", name: "Kerala" },
+      { id: "tamil nadu", name: "Tamil Nadu" },
+    ]);
+
+    let capturedDistrictWhere: Record<string, unknown> | undefined;
+    mockPrismaDelegate("college", {
+      findMany: async (args: { where: Record<string, unknown> }) => {
+        capturedDistrictWhere = args.where;
+        return [
+          { state: "KERALA", district: "trivandrum", city: "Trivandrum" },
+          { state: " kerala ", district: "Ernakulam", city: "Kochi" },
+          { state: "Kerala", district: "ERNAKULAM ", city: "Kochi" },
+          { state: "tamil nadu", district: "Chennai", city: "Chennai" },
+          { state: "kerala", district: "   ", city: "" },
+        ];
+      },
+    });
+
+    const districts = await studentDashboardService.getDistrictsByState({ state: "kerala" });
+    assert.deepEqual(capturedDistrictWhere?.state, { contains: "kerala" });
+    assert.deepEqual(districts, [
+      { id: "ernakulam", name: "Ernakulam", state: "Kerala" },
+      { id: "trivandrum", name: "Trivandrum", state: "Kerala" },
+    ]);
+  });
+
+  it("applies case-insensitive trimmed state and district filters across courses and colleges", async () => {
+    let capturedCourseWhere: Record<string, unknown> | undefined;
+    mockPrismaDelegate("course", {
+      findMany: async (args: { where: Record<string, unknown> }) => {
+        capturedCourseWhere = args.where;
+        return [];
+      },
+    });
+
+    await studentDashboardService.getAvailableCoursesForStudents({
+      state: " Kerala ",
+      district: " ERNAKULAM ",
+      page: 1,
+      limit: 20,
+    });
+    const collegeRelation = capturedCourseWhere?.college as Record<string, unknown>;
+    assert.deepEqual(collegeRelation.state, { contains: "kerala" });
+    assert.deepEqual(collegeRelation.OR, [
+      { district: { contains: "ernakulam" } },
+      { city: { contains: "ernakulam" } },
+    ]);
+
+    mockPrismaDelegate("student", {
+      findUnique: async () => createMockStudentRecord(),
+    });
+    mockPrismaDelegate("savedCollege", {
+      findMany: async () => [],
+    });
+
+    const capturedCollegeWheres: Array<Record<string, unknown>> = [];
+    mockPrismaDelegate("college", {
+      count: async () => 1,
+      findMany: async (args: { where: Record<string, unknown> }) => {
+        capturedCollegeWheres.push(args.where);
+        return [
+          {
+            id: "col-kerala-1",
+            name: "Alpha Nursing College",
+            code: "ANC",
+            managementType: "PRIVATE",
+            affiliatedUniversity: "KUHS",
+            locationMapUrl: null,
+            state: "Kerala",
+            district: "Ernakulam",
+            city: "Kochi",
+            country: "India",
+            address: null,
+            pincode: null,
+            isActive: true,
+            admissionStartDate: null,
+            admissionEndDate: null,
+            courses: [],
+          },
+        ];
+      },
+    });
+
+    for (const variant of ["kerala", "Kerala", "KERALA", " Kerala "]) {
+      await studentCollegeService.listStudentColleges("user-1", {
+        state: variant,
+        district: "Ernakulam",
+        page: 1,
+        limit: 10,
+      });
+    }
+
+    assert.equal(capturedCollegeWheres.length, 4);
+    for (const where of capturedCollegeWheres) {
+      assert.deepEqual(where.state, { contains: "kerala" });
+    }
   });
 });
 
