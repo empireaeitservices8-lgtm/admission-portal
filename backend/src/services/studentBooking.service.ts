@@ -385,9 +385,16 @@ export async function blockStudentSeat(
     );
   }
 
+  if (targetQuota.bookingFee === null || targetQuota.bookingFee === undefined) {
+    throw new AppError(
+      "Seat blocking fee has not been set for this quota yet",
+      409,
+      "QUOTA_FEE_NOT_SET"
+    );
+  }
+
   const { bookingFee, convenienceFee, totalAmount } = computeQuotaFeeBreakdown(
-    targetQuota.bookingFee,
-    targetQuota.course.bookingFee
+    targetQuota.bookingFee
   );
   const expiresAt = new Date(now.getTime() + RESERVATION_TTL_MS);
   const bookingCode = generateBookingCode(now.getFullYear());
