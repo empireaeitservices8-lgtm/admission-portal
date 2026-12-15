@@ -399,6 +399,8 @@ export interface CollegeCreatePayload {
   accreditation?: string;
   website?: string;
   isActive?: boolean;
+  admissionStartDate?: string | null;
+  admissionEndDate?: string | null;
   adminUserId?: string | null;
   departments?: Array<{ id?: string; name: string; code: string }>;
   courses?: CollegeCoursePayload[];
