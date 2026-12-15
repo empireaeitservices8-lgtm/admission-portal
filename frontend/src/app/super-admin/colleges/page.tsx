@@ -320,7 +320,7 @@ export default function SuperAdminCollegesPage() {
             durationYears: String(c.durationYears || 3),
             intakeCapacity: String(c.intakeCapacity || 60),
             tuitionFee: String(c.tuitionFee ?? 50000),
-            bookingFee: String(c.bookingFee ?? 10000),
+            bookingFee: "0",
             isActive: true,
           }))
         : []
@@ -391,7 +391,7 @@ export default function SuperAdminCollegesPage() {
         durationYears: "3",
         intakeCapacity: "60",
         tuitionFee: "50000",
-        bookingFee: "10000",
+        bookingFee: "0",
         isActive: true,
       },
     ]);
@@ -479,7 +479,7 @@ export default function SuperAdminCollegesPage() {
         const duration = Number(c.durationYears);
         const intake = Number(c.intakeCapacity);
         const tuition = c.tuitionFee.trim() === "" ? 50000 : Number(c.tuitionFee);
-        const booking = c.bookingFee.trim() === "" ? 10000 : Number(c.bookingFee);
+        const booking = c.bookingFee.trim() === "" ? 0 : Number(c.bookingFee);
         return {
           ...(c.id ? { id: c.id } : {}),
           name: c.name.trim(),
@@ -488,7 +488,7 @@ export default function SuperAdminCollegesPage() {
           durationYears: Number.isFinite(duration) && duration >= 1 ? duration : 3,
           intakeCapacity: Number.isFinite(intake) && intake >= 1 ? intake : 60,
           tuitionFee: Number.isFinite(tuition) && tuition >= 0 ? tuition : 50000,
-          bookingFee: Number.isFinite(booking) && booking >= 0 ? booking : 10000,
+          bookingFee: Number.isFinite(booking) && booking >= 0 ? booking : 0,
           isActive: c.isActive,
         };
       });
@@ -1073,7 +1073,6 @@ export default function SuperAdminCollegesPage() {
                               <th className="px-3 py-2.5">Degree</th>
                               <th className="px-3 py-2.5">Intake</th>
                               <th className="px-3 py-2.5">Tuition Fee</th>
-                              <th className="px-3 py-2.5">Booking Fee</th>
                               <th className="px-3 py-2.5">Status</th>
                             </tr>
                           </thead>
@@ -1092,9 +1091,6 @@ export default function SuperAdminCollegesPage() {
                                 </td>
                                 <td className="px-3 py-2.5 text-slate-700">
                                   INR {Number(c.tuitionFee).toLocaleString("en-IN")}
-                                </td>
-                                <td className="px-3 py-2.5 text-slate-700">
-                                  INR {Number(c.bookingFee).toLocaleString("en-IN")}
                                 </td>
                                 <td className="px-3 py-2.5">
                                   <StatusBadge
@@ -1393,7 +1389,7 @@ export default function SuperAdminCollegesPage() {
                       Courses Offered ({courseRows.length})
                     </h4>
                     <p className="text-xs text-slate-500">
-                      Edit existing courses or add new courses with degree, duration, intake, tuition fee, and booking fee.
+                      Edit existing courses or add new courses with degree, duration, intake, and tuition fee.
                     </p>
                   </div>
                   <button
@@ -1408,7 +1404,7 @@ export default function SuperAdminCollegesPage() {
                           durationYears: "3",
                           intakeCapacity: "60",
                           tuitionFee: "50000",
-                          bookingFee: "10000",
+                          bookingFee: "0",
                           isActive: true,
                         },
                       ])
@@ -1503,18 +1499,6 @@ export default function SuperAdminCollegesPage() {
                           setCourseRows((prev) =>
                             prev.map((r, i) =>
                               i === idx ? { ...r, tuitionFee: e.target.value } : r
-                            )
-                          )
-                        }
-                      />
-                      <FormInput
-                        label="Booking Fee"
-                        type="number"
-                        value={course.bookingFee}
-                        onChange={(e) =>
-                          setCourseRows((prev) =>
-                            prev.map((r, i) =>
-                              i === idx ? { ...r, bookingFee: e.target.value } : r
                             )
                           )
                         }
