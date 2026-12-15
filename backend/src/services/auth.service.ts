@@ -15,7 +15,6 @@ import {
   revokeAllUserRefreshTokens,
   revokeRefreshToken,
   rotateRefreshToken,
-  signAccessToken,
   signStudentRegistrationToken,
 } from "./token.service";
 
@@ -267,11 +266,14 @@ export async function registerStudent(
     throw err;
   }
 
-  const access = signAccessToken(user);
+  const tokens = await issueTokenPair(user);
 
   return {
     phone,
-    token: access.token,
+    token: tokens.accessToken,
+    accessToken: tokens.accessToken,
+    refreshToken: tokens.refreshToken,
+    expiresIn: tokens.expiresIn,
   };
 }
 
@@ -763,14 +765,17 @@ export async function verifyStudentOtpLogin(input: { phone: string; otp: string 
     },
   });
 
-  const access = signAccessToken(updatedUser);
+  const tokens = await issueTokenPair(updatedUser);
 
   return {
     isRegister: true,
     message: "OTP verified successfully",
     data: {
       phone: normalizedPhone,
-      token: access.token,
+      token: tokens.accessToken,
+      accessToken: tokens.accessToken,
+      refreshToken: tokens.refreshToken,
+      expiresIn: tokens.expiresIn,
     },
   };
 }

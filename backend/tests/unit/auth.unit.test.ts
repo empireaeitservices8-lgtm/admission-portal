@@ -1,8 +1,10 @@
+import jwt from "jsonwebtoken";
 import { afterEach, describe, it, mock } from "node:test";
 import assert from "node:assert/strict";
 import { Prisma, UserRole } from "@prisma/client";
 import type { NextFunction, Request, Response } from "express";
 import { createApp } from "../../src/app";
+import { env } from "../../src/config/env";
 import { prisma } from "../../src/config/database";
 import {
   login,
@@ -99,8 +101,36 @@ describe("Password & Token Services", () => {
   });
 
   it("rejects refresh token passed as access token", () => {
+    const access = signAccessToken({
+      id: "u_123",
+      email: "u@example.com",
+      role: UserRole.STUDENT,
+    });
     const refresh = signRefreshToken("u_123");
     assert.throws(() => verifyAccessToken(refresh.token), AppError);
+
+    // Access token passed to verifyRefreshToken must throw INVALID_REFRESH_TOKEN
+    assert.throws(
+      () => verifyRefreshToken(access.token),
+      (err: unknown) =>
+        err instanceof AppError &&
+        err.statusCode === 401 &&
+        err.code === "INVALID_REFRESH_TOKEN"
+    );
+
+    // Expired refresh token must throw REFRESH_TOKEN_EXPIRED
+    const expiredRefresh = jwt.sign(
+      { sub: "u_123", jti: "jti_exp", type: "refresh" },
+      env.JWT_SECRET,
+      { expiresIn: -1 }
+    );
+    assert.throws(
+      () => verifyRefreshToken(expiredRefresh),
+      (err: unknown) =>
+        err instanceof AppError &&
+        err.statusCode === 401 &&
+        err.code === "REFRESH_TOKEN_EXPIRED"
+    );
   });
 
   it("rejects student_registration JWT on access token verification", () => {
@@ -451,7 +481,9 @@ describe("Student Mobile OTP (1234) & Profile Registration (Mocked DB)", () => {
     assert.equal(loginRes.isRegister, true);
     assert.equal(loginRes.data.phone, "9876543210");
     assert.ok(loginRes.data.token);
-    assert.deepEqual(Object.keys(loginRes.data), ["phone", "token"]);
+    assert.ok(loginRes.data.accessToken);
+    assert.ok(loginRes.data.refreshToken);
+    assert.equal(loginRes.data.token, loginRes.data.accessToken);
   });
 
   it("registers a student using verified phone from registration token", async () => {
@@ -525,7 +557,9 @@ describe("Student Mobile OTP (1234) & Profile Registration (Mocked DB)", () => {
     assert.ok(capturedStudentCreate?.termsAcceptedAt instanceof Date);
     assert.equal(result.phone, "9876543210");
     assert.ok(result.token);
-    assert.deepEqual(Object.keys(result), ["phone", "token"]);
+    assert.ok(result.accessToken);
+    assert.ok(result.refreshToken);
+    assert.equal(result.token, result.accessToken);
   });
 
   it("rejects duplicate mobile number with 409 PHONE_ALREADY_REGISTERED and checks +91 variants", async () => {
