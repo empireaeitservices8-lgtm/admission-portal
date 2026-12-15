@@ -56,6 +56,9 @@ export interface StudentDashboardResponse {
       collegeCount: number;
     };
     preferredCourse: {
+      title: string;
+      subtitle: string;
+      courseName: string;
       collegeCount: number;
     };
     nriSeats: {

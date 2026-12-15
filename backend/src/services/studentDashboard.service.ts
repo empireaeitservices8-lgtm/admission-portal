@@ -5,6 +5,20 @@ import { AppError } from "../utils/appError.js";
 import { expireOverdueReservationsForStudent } from "./studentBookingExpiry.service.js";
 import { getUnreadNotificationCount } from "./studentNotification.service.js";
 import { countSavedColleges } from "./studentSavedCollege.service.js";
+import {
+  BSC_NURSING_DISPLAY_NAME,
+  buildCoursePreFilterTokens,
+  formatCourseDisplayName,
+  formatDistrictDisplayName,
+  formatStateDisplayName,
+  isBscNursingCourse,
+  matchesCourseQuery,
+  normalizeCompactKey,
+  normalizeCourseName,
+  normalizeDistrictName,
+  normalizeStateName,
+  normalizeText,
+} from "../utils/normalization.util.js";
 
 function computeStudentInitials(fullName: string): string {
   const parts = fullName
@@ -52,17 +66,36 @@ function buildLocationCollegeWhere(
   district?: string | null
 ): Prisma.CollegeWhereInput {
   const where: Prisma.CollegeWhereInput = {};
-  if (state && state.trim().length > 0) {
-    where.state = { equals: state.trim() };
+  const stateKey = normalizeStateName(state);
+  if (stateKey) {
+    where.state = { contains: stateKey };
   }
-  if (district && district.trim().length > 0) {
-    const districtTerm = district.trim();
+  const districtKey = normalizeDistrictName(district);
+  if (districtKey) {
     where.OR = [
-      { district: { contains: districtTerm } },
-      { city: { contains: districtTerm } },
+      { district: { contains: districtKey } },
+      { city: { contains: districtKey } },
     ];
   }
   return where;
+}
+
+function matchesCollegeLocationFilter(
+  college: { state?: string | null; district?: string | null; city?: string | null },
+  stateKey: string,
+  districtKey: string
+): boolean {
+  if (stateKey && normalizeStateName(college.state) !== stateKey) {
+    return false;
+  }
+  if (districtKey) {
+    const distNorm = normalizeDistrictName(college.district);
+    const cityNorm = normalizeDistrictName(college.city);
+    if (!distNorm.includes(districtKey) && !cityNorm.includes(districtKey)) {
+      return false;
+    }
+  }
+  return true;
 }
 
 export async function getStudentDashboard(
@@ -72,20 +105,24 @@ export async function getStudentDashboard(
   const student = await getAuthenticatedStudentRecord(userId);
   await expireOverdueReservationsForStudent(student.id);
 
-  const selectedState = query.state?.trim() || student.state || null;
-  const selectedDistrict = query.district?.trim() || student.district || null;
+  const selectedState = normalizeText(query.state) || normalizeText(student.state) || null;
+  const selectedDistrict = normalizeText(query.district) || normalizeText(student.district) || null;
   const now = new Date();
 
-  const openAdmissionBaseWhere: Prisma.CollegeWhereInput = {
+  const locationBaseWhere: Prisma.CollegeWhereInput = {
     isActive: true,
-    admissionStartDate: { lte: now },
-    admissionEndDate: { gte: now },
     ...buildLocationCollegeWhere(selectedState, selectedDistrict),
   };
 
+  const openAdmissionBaseWhere: Prisma.CollegeWhereInput = {
+    ...locationBaseWhere,
+    admissionStartDate: { lte: now },
+    admissionEndDate: { gte: now },
+  };
+
   let preferredCourseInfo: { id: string | null; name: string | null } | null = null;
-  if (student.preferredCourse && student.preferredCourse.trim().length > 0) {
-    const prefName = student.preferredCourse.trim();
+  if (student.preferredCourse && normalizeText(student.preferredCourse).length > 0) {
+    const prefName = normalizeText(student.preferredCourse);
     const matchedCourse = await prisma.course.findFirst({
       where: {
         isActive: true,
@@ -103,7 +140,7 @@ export async function getStudentDashboard(
     };
   }
 
-  const [admissionStartedCount, preferredCourseCount, nriSeatsCount, notificationCount] =
+  const [admissionStartedCount, bscNursingCandidates, nriSeatsCount, notificationCount] =
     await Promise.all([
       prisma.college.count({
         where: {
@@ -115,22 +152,27 @@ export async function getStudentDashboard(
           },
         },
       }),
-      preferredCourseInfo?.name
-        ? prisma.college.count({
-            where: {
-              ...openAdmissionBaseWhere,
-              courses: {
-                some: {
-                  isActive: true,
-                  OR: [
-                    { name: { contains: student.preferredCourse!.trim() } },
-                    { code: { equals: student.preferredCourse!.trim() } },
-                  ],
-                },
-              },
+      prisma.college.findMany({
+        where: {
+          ...locationBaseWhere,
+          courses: {
+            some: {
+              isActive: true,
+              OR: [{ name: { contains: "nursing" } }, { code: { contains: "bscn" } }],
             },
-          })
-        : Promise.resolve(0),
+          },
+        },
+        select: {
+          id: true,
+          state: true,
+          district: true,
+          city: true,
+          courses: {
+            where: { isActive: true },
+            select: { name: true, code: true },
+          },
+        },
+      }),
       prisma.college.count({
         where: {
           ...openAdmissionBaseWhere,
@@ -149,6 +191,19 @@ export async function getStudentDashboard(
       }),
       getUnreadNotificationCount(userId),
     ]);
+
+  const targetStateKey = normalizeStateName(selectedState);
+  const targetDistrictKey = normalizeDistrictName(selectedDistrict);
+  const uniqueBscNursingCollegeIds = new Set<string>();
+
+  for (const col of bscNursingCandidates) {
+    if (!matchesCollegeLocationFilter(col, targetStateKey, targetDistrictKey)) {
+      continue;
+    }
+    if (col.courses.some((course) => isBscNursingCourse(course.name, course.code))) {
+      uniqueBscNursingCollegeIds.add(col.id);
+    }
+  }
 
   return {
     student: {
@@ -169,7 +224,10 @@ export async function getStudentDashboard(
         collegeCount: admissionStartedCount,
       },
       preferredCourse: {
-        collegeCount: preferredCourseCount,
+        title: BSC_NURSING_DISPLAY_NAME,
+        subtitle: "Colleges near you",
+        courseName: BSC_NURSING_DISPLAY_NAME,
+        collegeCount: uniqueBscNursingCollegeIds.size,
       },
       nriSeats: {
         collegeCount: nriSeatsCount,
@@ -183,21 +241,30 @@ export async function getAvailableStates() {
   const colleges = await prisma.college.findMany({
     where: { isActive: true },
     select: { state: true },
-    distinct: ["state"],
-    orderBy: { state: "asc" },
   });
 
-  return colleges.map((c) => ({
-    id: c.state,
-    name: c.state,
-  }));
+  const uniqueStates = new Map<string, { id: string; name: string }>();
+  for (const col of colleges) {
+    const id = normalizeStateName(col.state);
+    if (!id) {
+      continue;
+    }
+    const formatted = formatStateDisplayName(col.state);
+    if (!uniqueStates.has(id)) {
+      uniqueStates.set(id, { id, name: formatted });
+    }
+  }
+
+  return Array.from(uniqueStates.values()).sort((a, b) =>
+    a.name.localeCompare(b.name, "en", { sensitivity: "base" })
+  );
 }
 
 export async function getDistrictsByState(query: { state?: string; stateId?: string }) {
-  const stateFilter = query.state?.trim() || query.stateId?.trim();
+  const stateFilterKey = normalizeStateName(query.state || query.stateId);
   const where: Prisma.CollegeWhereInput = {
     isActive: true,
-    ...(stateFilter ? { state: { equals: stateFilter } } : {}),
+    ...(stateFilterKey ? { state: { contains: stateFilterKey } } : {}),
   };
 
   const colleges = await prisma.college.findMany({
@@ -207,26 +274,35 @@ export async function getDistrictsByState(query: { state?: string; stateId?: str
       city: true,
       state: true,
     },
-    orderBy: [{ district: "asc" }, { city: "asc" }],
   });
 
-  const seen = new Set<string>();
-  const results: Array<{ id: string; name: string; state: string }> = [];
+  const seen = new Map<string, { id: string; name: string; state: string }>();
 
   for (const c of colleges) {
-    const label = (c.district?.trim() || c.city.trim());
-    const key = `${c.state.toLowerCase()}::${label.toLowerCase()}`;
-    if (!seen.has(key)) {
-      seen.add(key);
-      results.push({
-        id: label,
-        name: label,
-        state: c.state,
+    const collegeStateKey = normalizeStateName(c.state);
+    if (stateFilterKey && collegeStateKey !== stateFilterKey) {
+      continue;
+    }
+
+    const rawLabel = normalizeText(c.district) || normalizeText(c.city);
+    const districtKey = normalizeDistrictName(rawLabel);
+    if (!districtKey) {
+      continue;
+    }
+
+    const dedupeKey = `${collegeStateKey}::${districtKey}`;
+    if (!seen.has(dedupeKey)) {
+      seen.set(dedupeKey, {
+        id: districtKey,
+        name: formatDistrictDisplayName(rawLabel),
+        state: formatStateDisplayName(c.state),
       });
     }
   }
 
-  return results;
+  return Array.from(seen.values()).sort((a, b) =>
+    a.name.localeCompare(b.name, "en", { sensitivity: "base" })
+  );
 }
 
 export async function getAvailableCoursesForStudents(query: {
@@ -236,6 +312,10 @@ export async function getAvailableCoursesForStudents(query: {
   page: number;
   limit: number;
 }) {
+  const stateKey = normalizeStateName(query.state);
+  const districtKey = normalizeDistrictName(query.district);
+  const searchTokens = buildCoursePreFilterTokens(query.search);
+
   const collegeFilter: Prisma.CollegeWhereInput = {
     isActive: true,
     ...buildLocationCollegeWhere(query.state, query.district),
@@ -244,12 +324,12 @@ export async function getAvailableCoursesForStudents(query: {
   const where: Prisma.CourseWhereInput = {
     isActive: true,
     college: collegeFilter,
-    ...(query.search
+    ...(searchTokens.length > 0
       ? {
-          OR: [
-            { name: { contains: query.search } },
-            { code: { contains: query.search } },
-          ],
+          OR: searchTokens.flatMap((token) => [
+            { name: { contains: token } },
+            { code: { contains: token } },
+          ]),
         }
       : {}),
   };
@@ -258,7 +338,7 @@ export async function getAvailableCoursesForStudents(query: {
     where,
     include: {
       college: {
-        select: { id: true, name: true },
+        select: { id: true, name: true, state: true, district: true, city: true },
       },
       seatQuotas: {
         where: { quotaType: { not: QuotaType.CONSULTANCY } },
@@ -280,7 +360,18 @@ export async function getAvailableCoursesForStudents(query: {
   >();
 
   for (const course of courses) {
-    const key = course.name.trim().toLowerCase();
+    if (!matchesCollegeLocationFilter(course.college, stateKey, districtKey)) {
+      continue;
+    }
+    if (query.search && !matchesCourseQuery(course.name, course.code, query.search)) {
+      continue;
+    }
+
+    const key = normalizeCourseName(course.name) || normalizeCompactKey(course.name);
+    if (!key) {
+      continue;
+    }
+
     const availableSeats = course.seatQuotas.reduce((sum, q) => sum + q.availableSeats, 0);
     const existing = grouped.get(key);
     if (existing) {
@@ -289,7 +380,7 @@ export async function getAvailableCoursesForStudents(query: {
       existing.availableSeats += availableSeats;
     } else {
       grouped.set(key, {
-        name: course.name.trim(),
+        name: formatCourseDisplayName(course.name),
         sampleCourseId: course.id,
         codes: new Set([course.code]),
         collegeIds: new Set([course.collegeId]),
@@ -298,13 +389,15 @@ export async function getAvailableCoursesForStudents(query: {
     }
   }
 
-  const allItems = Array.from(grouped.values()).map((entry) => ({
-    id: entry.sampleCourseId,
-    name: entry.name,
-    codes: Array.from(entry.codes),
-    collegeCount: entry.collegeIds.size,
-    availableSeats: entry.availableSeats,
-  }));
+  const allItems = Array.from(grouped.values())
+    .map((entry) => ({
+      id: entry.sampleCourseId,
+      name: entry.name,
+      codes: Array.from(entry.codes),
+      collegeCount: entry.collegeIds.size,
+      availableSeats: entry.availableSeats,
+    }))
+    .sort((a, b) => a.name.localeCompare(b.name, "en", { sensitivity: "base" }));
 
   const total = allItems.length;
   const totalPages = Math.max(1, Math.ceil(total / query.limit));
